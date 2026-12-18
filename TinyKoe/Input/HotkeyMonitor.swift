@@ -5,10 +5,13 @@ import Foundation
 
 /// Monitors global hotkeys using:
 /// - A passive `CGEventTap` for single modifier keys (flagsChanged only).
-///   NSEvent global/local monitors are only a fallback while the tap cannot
-///   be created (no Accessibility yet); the two never both deliver modifier
-///   events, because events from two independent sources can interleave out
-///   of order and turn one physical tap into two logical ones.
+///   NSEvent global/local monitors are the fallback while Accessibility is
+///   missing, or when macOS keeps disabling the tap (e.g. a stale Input
+///   Monitoring grant made for a differently signed build counts as a
+///   denial, even though System Settings shows it as on); the two
+///   never both deliver modifier events, because events from two independent
+///   sources can interleave out of order and turn one physical tap into two
+///   logical ones.
 /// - NSEvent keyDown monitors, only to notice a modifier used in a chord
 ///   (e.g. ⌥A). A listen-only tap does not receive keyDown without the
 ///   separate Input Monitoring permission (macOS silently drops it from the
@@ -53,6 +56,11 @@ final class HotkeyMonitor {
     private var localMonitor: Any?
     private var axPollTimer: Timer?
     private var tapWatchdog: Timer?
+    /// Consecutive watchdog checks that found the tap disabled and could not
+    /// revive it.
+    private var tapFailures = 0
+    /// After the tap proved unusable, stay on NSEvent monitors until then.
+    private var tapRetryAfter: Date?
     private var chordGlobalMonitor: Any?
     private var chordLocalMonitor: Any?
 
@@ -102,6 +110,8 @@ final class HotkeyMonitor {
     func reload(shortcut: Shortcut, triggerMode: TriggerMode) {
         self.shortcut = shortcut
         self.triggerMode = triggerMode
+        tapFailures = 0
+        tapRetryAfter = nil
         resetState()
         stopShortcutListeners()
         if isStarted && !isSuspended {
@@ -142,9 +152,9 @@ final class HotkeyMonitor {
         case .modifier:
             startEventTap()
             if eventTap == nil {
-                // Fallback until Accessibility is granted and the tap exists.
+                // Fallback until the permissions are in place and the tap exists.
                 startNSEventMonitors()
-                startAXRetryTimerIfNeeded()
+                startTapRetryTimer()
             } else {
                 startChordMonitors()
             }
@@ -229,14 +239,17 @@ final class HotkeyMonitor {
 
     // MARK: - Passive CGEventTap (recreated automatically once Accessibility is granted)
 
-    private func startAXRetryTimerIfNeeded() {
+    /// While on the NSEvent fallback, switch to the tap once it can work:
+    /// both permissions granted and no recent failure.
+    private func startTapRetryTimer() {
         axPollTimer?.invalidate()
         guard eventTap == nil else { return }
 
         axPollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] timer in
             guard let self else { timer.invalidate(); return }
             guard Permissions.accessibilityGranted else { return }
-            Log.input.info("Accessibility granted; switching to CGEventTap")
+            if let until = self.tapRetryAfter, Date() < until { return }
+            Log.input.info("Permissions in place; switching to CGEventTap")
             self.recreateEventTap()
             if self.eventTap != nil {
                 // The tap is now the single source of modifier events.
@@ -280,7 +293,11 @@ final class HotkeyMonitor {
     }
 
     private func checkTapHealth() {
-        guard let tap = eventTap, !CGEvent.tapIsEnabled(tap: tap) else { return }
+        guard let tap = eventTap else { return }
+        if CGEvent.tapIsEnabled(tap: tap) {
+            tapFailures = 0
+            return
+        }
         guard !IsSecureEventInputEnabled() else { return }
         // Events were missed while disabled; a release may never have arrived.
         isKeyDown = false
@@ -288,10 +305,26 @@ final class HotkeyMonitor {
         CGEvent.tapEnable(tap: tap, enable: true)
         if CGEvent.tapIsEnabled(tap: tap) {
             Log.input.info("CGEventTap re-enabled after being disabled by the system")
-        } else {
+            return
+        }
+        tapFailures += 1
+        if tapFailures < 3 {
             Log.input.info("CGEventTap could not be re-enabled; recreating it")
             recreateEventTap()
+            return
         }
+        // macOS keeps refusing this process's tap (typically Input
+        // Monitoring not really granted). Stop fighting it: the NSEvent
+        // monitors only need Accessibility. Try the tap again in a minute.
+        // Flagged as an error so it shows up in Console without debug logging.
+        Log.input.error("CGEventTap keeps getting disabled; falling back to NSEvent monitors")
+        tapFailures = 0
+        tapRetryAfter = Date().addingTimeInterval(60)
+        destroyEventTap()
+        stopChordMonitors()
+        isKeyDown = false
+        startNSEventMonitors()
+        startTapRetryTimer()
     }
 
     private func startEventTap() {
@@ -303,6 +336,7 @@ final class HotkeyMonitor {
             Log.input.info("Accessibility not granted; using NSEvent monitors until it is")
             return
         }
+        if let until = tapRetryAfter, Date() < until { return }
         // flagsChanged only: keyDown would need Input Monitoring for a
         // listen-only tap and is handled by the chord monitors instead.
         let mask: CGEventMask = 1 << CGEventType.flagsChanged.rawValue

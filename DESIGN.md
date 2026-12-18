@@ -76,7 +76,9 @@ The user picks one of three modes in Settings:
 - The shortcut is either a single modifier key (Fn, left/right ⌥ ⌘ ⌃ ⇧) or a key combination (e.g. ⌥Space).
   - Left and right modifiers are told apart: key down/up is read from the device-specific left/right flag bits rather than the generic ⌥ flag. For example, with Right ⌥ as the trigger, releasing it while Left ⌥ is held is still recognized as a release.
   - A combination must include ⌃, ⌥ or ⌘. Shift-only combinations (e.g. ⇧A) are rejected, since they would intercept every capital A system-wide.
-- **Single modifier**: a listen-only CGEventTap (flagsChanged only) is the only source of modifier events. Without Accessibility permission no tap is created at all; NSEvent monitors serve as a fallback, permission is checked every 1.5 s, and the app switches to the tap once granted. Tap creation failing is not used as the signal, because on macOS 26 a tap can be created without permission yet never receive a key event. The two sources never run together, so out-of-order events cannot turn one press into two.
+- **Single modifier**: a listen-only CGEventTap (flagsChanged only) is the only source of modifier events. Without Accessibility permission no tap is created at all; NSEvent monitors serve as a fallback, permission is checked every 1.5 s, and the app switches to the tap once granted. A flagsChanged-only tap needs no Input Monitoring permission.
+  - TCC ties each grant to the app's code signature. An Input Monitoring entry made for a differently signed build (e.g. a local dev build pinned to its cdhash) acts as a denial, although System Settings still shows the switch as on; macOS then creates the tap but keeps disabling it. Fix: `tccutil reset ListenEvent sb.moe.tinykoe`.
+  - If the tap is disabled and cannot be revived three times in a row (outside Secure Event Input), the app falls back to the NSEvent monitors and tries the tap again after a minute, so the shortcut keeps working either way. Tap creation failing is not used as the signal, because on macOS 26 a tap can be created without permission yet never receive a key event. The two sources never run together, so out-of-order events cannot turn one press into two.
   - macOS disables every keyboard tap while Secure Event Input is on (any focused password field, including the API key field in Settings) and sends no notification when it ends. A watchdog checks the tap every second and re-enables it, or recreates it, once secure input is off.
   - Replaced taps are invalidated, not just disabled, so they do not pile up in the window server.
   - Chord detection (the modifier used with another key) uses NSEvent keyDown monitors, which need only Accessibility; a listen-only tap would need the separate Input Monitoring permission to see keyDown. The Globe key event (key code 179) that macOS sends after a short Fn tap is ignored.
@@ -137,7 +139,7 @@ Misfire ──── recording phase only: silently discard
 - **Settings window**: four tabs; changes apply immediately. The API key is written to the Keychain 0.6 s after typing stops or when the field loses focus, not on every keystroke.
   - No input is focused when the window opens or a tab is switched; clicking empty space ends editing.
   - The app has a hidden main menu (Edit / Window) so ⌘C ⌘V ⌘A ⌘Z and ⌘W work in text fields.
-  - **General**: Shortcut, Trigger Mode; Sound effects, Mute audio while recording, Press Return after paste, Launch at login; permission status (Microphone / Accessibility / Screen Recording)
+  - **General**: Shortcut, Trigger Mode; Sound effects, Mute audio while recording, Press Return after paste, Launch at login; permission status (Microphone / Accessibility / Screen Recording), refreshed when the app becomes active again
   - **Provider**: Engine; API Key (with show/hide and Test); Send window context, Include screenshot, Hotwords
   - **Usage**: overview numbers + heatmap
   - **About**: version, check for updates, GitHub

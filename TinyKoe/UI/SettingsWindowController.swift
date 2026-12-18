@@ -119,6 +119,13 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
             name: UsageStore.didChange,
             object: nil
         )
+        // Coming back from System Settings: show the new permission state.
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self, self.window?.isVisible == true else { return }
+            self.refreshPermissions()
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -763,7 +770,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     }
 
     @objc private func openGitHub() {
-        if let url = URL(string: "https://github.com/missuo/koe") {
+        if let url = URL(string: "https://github.com/missuo/tinykoe") {
             NSWorkspace.shared.open(url)
         }
     }
