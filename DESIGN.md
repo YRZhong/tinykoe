@@ -132,6 +132,8 @@ Esc  ──── 任何阶段：全部取消
   - 录音时：中间是音量波形，实时文字向上展开（超长时顶部渐隐，只显示末尾），带取消和完成按钮。
   - 状态胶囊：Finishing… / ✓ Pasted / Copied / 部分结果（橙色）/ 错误（红色）。松开时如果还没有任何识别文字，显示 `Finishing…` 占位。
 - **设置窗口**：四个标签页，修改即生效。API Key 在停止输入 0.6 s 后或失去焦点时写入 Keychain，不是每个字都写。
+  - 打开窗口和切换标签页时不自动聚焦任何输入框；点击空白处取消聚焦。
+  - App 带一个隐藏的主菜单（Edit / Window），让输入框里的 ⌘C ⌘V ⌘A ⌘Z 和 ⌘W 生效。
   - **General**：Shortcut、Trigger Mode；Sound effects、Mute audio while recording、Press Return after paste、Launch at login；权限状态（Microphone / Accessibility / Screen Recording）
   - **Provider**：Engine；API Key（带显示/隐藏和 Test）；Send window context、Include screenshot、Hotwords
   - **Usage**：概览数字 + 热力图

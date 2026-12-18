@@ -61,13 +61,17 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     private let imeNoteCard = CardView()
     private let doubaoStack = NSStackView()
 
+    private let keyBox = InputBoxView()
+    private let hotwordsBox = InputBoxView()
     private let secureKeyField = NSSecureTextField()
     private let plainKeyField = NSTextField()
     private let revealKeyButton = NSButton()
     private var isAPIKeyVisible = false
     private var apiKeySaveTimer: Timer?
+    private var firstResponderObservation: NSKeyValueObservation?
     private let testButton = NSButton(title: "Test", target: nil, action: nil)
     private let testStatusLabel = NSTextField(labelWithString: "")
+    private let testStatusSpacer = NSView()
 
     private let hotwordsScroll = NSScrollView()
     private let hotwordsTextView = NSTextView()
@@ -95,9 +99,14 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         window.isOpaque = false
         window.backgroundColor = .clear
         window.isReleasedWhenClosed = false
+        window.initialFirstResponder = nil
+        window.autorecalculatesKeyViewLoop = false
         window.center()
         super.init(window: window)
         window.delegate = self
+        firstResponderObservation = window.observe(\.firstResponder, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.updateInputFocus() }
+        }
 
         buildUI()
         syncFromSettings()
@@ -130,11 +139,21 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         heatmapView.refresh()
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        clearFocus()
+        // AppKit may assign an initial first responder once the window becomes
+        // key; clear again after that pass.
+        DispatchQueue.main.async { [weak self] in self?.clearFocus() }
+    }
+
+    /// No text field should hold the cursor until the user clicks into one.
+    func clearFocus() {
+        window?.makeFirstResponder(nil)
     }
 
     func selectTab(_ index: Int) {
         selectedTabIndex = index
         tabView.selectTabViewItem(at: index)
+        clearFocus()
         for (idx, btn) in tabButtons.enumerated() {
             btn.isActive = (idx == index)
         }
@@ -369,19 +388,27 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
 
         // Doubao ASR cards
 
-        // Masked API key field with eye icon toggle
-        let keyBox = NSView()
-        keyBox.translatesAutoresizingMaskIntoConstraints = false
+        // Masked API key field with eye icon toggle. The fields are borderless
+        // inside a drawn box so the text stops short of the eye button and is
+        // vertically centered, matching the Hotwords box.
         keyBox.widthAnchor.constraint(equalToConstant: 280).isActive = true
-        keyBox.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        keyBox.heightAnchor.constraint(equalToConstant: 26).isActive = true
 
-        secureKeyField.translatesAutoresizingMaskIntoConstraints = false
-        secureKeyField.placeholderString = "Paste X-Api-Key"
-        secureKeyField.delegate = self
-
-        plainKeyField.translatesAutoresizingMaskIntoConstraints = false
-        plainKeyField.placeholderString = "Paste X-Api-Key"
-        plainKeyField.delegate = self
+        for field in [secureKeyField, plainKeyField] as [NSTextField] {
+            field.translatesAutoresizingMaskIntoConstraints = false
+            field.placeholderString = "Paste X-Api-Key"
+            field.delegate = self
+            field.isBordered = false
+            field.isBezeled = false
+            field.drawsBackground = false
+            field.focusRingType = .none
+            field.font = .systemFont(ofSize: 13)
+            field.textColor = Self.titleColor
+            field.usesSingleLineMode = true
+            field.lineBreakMode = .byClipping
+            field.cell?.isScrollable = true
+            field.cell?.wraps = false
+        }
         plainKeyField.isHidden = true
 
         revealKeyButton.translatesAutoresizingMaskIntoConstraints = false
@@ -392,22 +419,24 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         revealKeyButton.target = self
         revealKeyButton.action = #selector(toggleAPIKeyVisibility)
         revealKeyButton.toolTip = "Show or hide API key"
+        revealKeyButton.refusesFirstResponder = true
 
         keyBox.addSubview(secureKeyField)
         keyBox.addSubview(plainKeyField)
         keyBox.addSubview(revealKeyButton)
         NSLayoutConstraint.activate([
-            secureKeyField.leadingAnchor.constraint(equalTo: keyBox.leadingAnchor),
-            secureKeyField.trailingAnchor.constraint(equalTo: keyBox.trailingAnchor),
-            secureKeyField.centerYAnchor.constraint(equalTo: keyBox.centerYAnchor),
-            plainKeyField.leadingAnchor.constraint(equalTo: keyBox.leadingAnchor),
-            plainKeyField.trailingAnchor.constraint(equalTo: keyBox.trailingAnchor),
-            plainKeyField.centerYAnchor.constraint(equalTo: keyBox.centerYAnchor),
-            revealKeyButton.trailingAnchor.constraint(equalTo: keyBox.trailingAnchor, constant: -6),
+            revealKeyButton.trailingAnchor.constraint(equalTo: keyBox.trailingAnchor, constant: -7),
             revealKeyButton.centerYAnchor.constraint(equalTo: keyBox.centerYAnchor),
             revealKeyButton.widthAnchor.constraint(equalToConstant: 20),
             revealKeyButton.heightAnchor.constraint(equalToConstant: 20),
         ])
+        for field in [secureKeyField, plainKeyField] as [NSTextField] {
+            NSLayoutConstraint.activate([
+                field.leadingAnchor.constraint(equalTo: keyBox.leadingAnchor, constant: 9),
+                field.trailingAnchor.constraint(equalTo: revealKeyButton.leadingAnchor, constant: -6),
+                field.centerYAnchor.constraint(equalTo: keyBox.centerYAnchor),
+            ])
+        }
 
         testButton.bezelStyle = .rounded
         testButton.target = self
@@ -420,11 +449,21 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
 
         testStatusLabel.font = .systemFont(ofSize: 11.5)
         testStatusLabel.textColor = Self.subtitleColor
+        // Hidden while empty so it takes no space and the key row stays
+        // vertically centered against the title.
+        testStatusLabel.isHidden = true
 
-        let keyRightCol = NSStackView(views: [keyRight, testStatusLabel])
+        // An invisible spacer mirrors the status line above the key row, so
+        // the row stays centered against the "API Key" title when a status
+        // message is showing.
+        testStatusSpacer.translatesAutoresizingMaskIntoConstraints = false
+        testStatusSpacer.isHidden = true
+        let keyRightCol = NSStackView(views: [testStatusSpacer, keyRight, testStatusLabel])
         keyRightCol.orientation = .vertical
         keyRightCol.alignment = .trailing
-        keyRightCol.spacing = 3
+        keyRightCol.spacing = 8
+        testStatusSpacer.heightAnchor.constraint(equalTo: testStatusLabel.heightAnchor).isActive = true
+        testStatusSpacer.widthAnchor.constraint(equalToConstant: 1).isActive = true
 
         let asrCard = CardView()
         embed(makeCardList([
@@ -460,7 +499,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         hotwordsScroll.autohidesScrollers = true
         hotwordsScroll.borderType = .noBorder
 
-        let hotwordsBox = InputBoxView()
+        hotwordsTextView.focusRingType = .none
         embed(hotwordsScroll, in: hotwordsBox, padding: NSEdgeInsets(top: 1, left: 1, bottom: 1, right: 1))
         hotwordsBox.heightAnchor.constraint(equalToConstant: 78).isActive = true
 
@@ -913,7 +952,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         let isDoubaoASR = settings.engine == .doubaoASR
         imeNoteCard.isHidden = isDoubaoASR
         doubaoStack.isHidden = !isDoubaoASR
-        testStatusLabel.stringValue = ""
+        setTestStatus("")
     }
 
     private func refreshPermissions() {
@@ -977,7 +1016,18 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     }
 
     @objc private func toggleAPIKeyVisibility() {
+        // If the key is being edited, keep editing in the field that becomes visible.
+        let editor = window?.firstResponder as? NSTextView
+        let wasEditing = editor != nil
+            && (editor?.delegate as? NSTextField === secureKeyField || editor?.delegate as? NSTextField === plainKeyField)
         isAPIKeyVisible.toggle()
+        defer {
+            if wasEditing {
+                let target: NSTextField = isAPIKeyVisible ? plainKeyField : secureKeyField
+                window?.makeFirstResponder(target)
+                target.currentEditor()?.selectedRange = NSRange(location: target.stringValue.utf16.count, length: 0)
+            }
+        }
         if isAPIKeyVisible {
             plainKeyField.stringValue = secureKeyField.stringValue
             secureKeyField.isHidden = true
@@ -1010,11 +1060,31 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     /// The key is written to the Keychain once typing pauses, not on every
     /// keystroke.
     private func scheduleAPIKeySave() {
-        testStatusLabel.stringValue = ""
+        setTestStatus("")
         apiKeySaveTimer?.invalidate()
         apiKeySaveTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false) { [weak self] _ in
             self?.saveAPIKeyNow()
         }
+    }
+
+    private func setTestStatus(_ text: String, color: NSColor = SettingsWindowController.subtitleColor) {
+        testStatusLabel.stringValue = text
+        testStatusLabel.textColor = color
+        testStatusLabel.isHidden = text.isEmpty
+        testStatusSpacer.isHidden = text.isEmpty
+    }
+
+    /// Highlights the input box that holds the cursor. Driven by the window's
+    /// first responder (not begin/end-editing callbacks, which only fire on
+    /// the first keystroke).
+    private func updateInputFocus() {
+        let responder = window?.firstResponder
+        var editing: NSView? = responder as? NSView
+        if let editor = responder as? NSTextView, editor.isFieldEditor {
+            editing = editor.delegate as? NSView
+        }
+        keyBox.isFocused = editing === secureKeyField || editing === plainKeyField
+        hotwordsBox.isFocused = editing === hotwordsTextView
     }
 
     private func saveAPIKeyNow() {
@@ -1107,15 +1177,13 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     @objc private func testAPIKey() {
         let key = currentAPIKeyText()
         guard !key.isEmpty else {
-            testStatusLabel.stringValue = "Enter an API key first."
-            testStatusLabel.textColor = .systemOrange
+            setTestStatus("Enter an API key first.", color: .systemOrange)
             return
         }
         saveAPIKeyNow()
         testButton.isEnabled = false
         let plan = DoubaoPlan.detect(apiKey: key)
-        testStatusLabel.stringValue = "Testing \(plan.displayName) key…"
-        testStatusLabel.textColor = Self.subtitleColor
+        setTestStatus("Testing \(plan.displayName) key…", color: Self.subtitleColor)
 
         let provider = DoubaoProvider(apiKey: key)
         Task { [weak self] in
@@ -1123,14 +1191,12 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
                 try await provider.verify()
                 await MainActor.run {
                     self?.testButton.isEnabled = true
-                    self?.testStatusLabel.stringValue = "\(plan.displayName) key works."
-                    self?.testStatusLabel.textColor = .systemGreen
+                    self?.setTestStatus("\(plan.displayName) key works.", color: .systemGreen)
                 }
             } catch {
                 await MainActor.run {
                     self?.testButton.isEnabled = true
-                    self?.testStatusLabel.stringValue = "Failed: \(error.localizedDescription)"
-                    self?.testStatusLabel.textColor = .systemRed
+                    self?.setTestStatus("Failed: \(error.localizedDescription)", color: .systemRed)
                 }
             }
         }
@@ -1223,6 +1289,11 @@ private final class FlippedDocumentView: NSView {
 }
 
 private final class CanvasBackgroundView: NSView {
+    /// Clicking empty space ends text editing, like System Settings.
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(nil)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         // Subtle frosted veil over behind-window vibrancy for Liquid Glass airy depth
@@ -1232,6 +1303,10 @@ private final class CanvasBackgroundView: NSView {
 }
 
 private final class CardView: NSView {
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(nil)
+    }
+
     init() {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -1254,6 +1329,10 @@ private final class CardView: NSView {
 }
 
 private final class InputBoxView: NSView {
+    var isFocused = false {
+        didSet { if isFocused != oldValue { needsDisplay = true } }
+    }
+
     init() {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -1265,12 +1344,17 @@ private final class InputBoxView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let path = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
+        let rect = bounds.insetBy(dx: 1, dy: 1)
+        let path = NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7)
         (isDark ? NSColor(white: 0.12, alpha: 1.0) : NSColor(white: 0.985, alpha: 1.0)).setFill()
         path.fill()
-        (isDark ? NSColor(white: 1.0, alpha: 0.14) : NSColor(white: 0.0, alpha: 0.13)).setStroke()
-        path.lineWidth = 1.0
+        if isFocused {
+            NSColor.controlAccentColor.setStroke()
+            path.lineWidth = 1.5
+        } else {
+            (isDark ? NSColor(white: 1.0, alpha: 0.14) : NSColor(white: 0.0, alpha: 0.13)).setStroke()
+            path.lineWidth = 1.0
+        }
         path.stroke()
     }
 }
