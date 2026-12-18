@@ -71,12 +71,15 @@ The user picks one of three modes in Settings:
 |---|---|
 | **Hold** | Hold to talk, release to finish (a hold under 200 ms is a misfire, see 2.1) |
 | **Tap** | Tap once to start, tap again to finish |
-| **Double-tap** | Tap twice within 300 ms to start, tap once to finish |
+| **Double-tap** | Tap twice to start (the second press within 350 ms of the first release, neither a hold), tap once to finish |
 
 - The shortcut is either a single modifier key (Fn, left/right ⌥ ⌘ ⌃ ⇧) or a key combination (e.g. ⌥Space).
   - Left and right modifiers are told apart: key down/up is read from the device-specific left/right flag bits rather than the generic ⌥ flag. For example, with Right ⌥ as the trigger, releasing it while Left ⌥ is held is still recognized as a release.
   - A combination must include ⌃, ⌥ or ⌘. Shift-only combinations (e.g. ⇧A) are rejected, since they would intercept every capital A system-wide.
-- **Single modifier**: a listen-only CGEventTap is the only event source. Without Accessibility permission no tap is created at all; NSEvent monitors serve as a fallback, permission is checked every 1.5 s, and the app switches to the tap once granted. Tap creation failing is not used as the signal, because on macOS 26 a tap can be created without permission yet never receive a key event. The two sources never run together, so out-of-order events cannot turn one press into two.
+- **Single modifier**: a listen-only CGEventTap (flagsChanged only) is the only source of modifier events. Without Accessibility permission no tap is created at all; NSEvent monitors serve as a fallback, permission is checked every 1.5 s, and the app switches to the tap once granted. Tap creation failing is not used as the signal, because on macOS 26 a tap can be created without permission yet never receive a key event. The two sources never run together, so out-of-order events cannot turn one press into two.
+  - macOS disables every keyboard tap while Secure Event Input is on (any focused password field, including the API key field in Settings) and sends no notification when it ends. A watchdog checks the tap every second and re-enables it, or recreates it, once secure input is off.
+  - Replaced taps are invalidated, not just disabled, so they do not pile up in the window server.
+  - Chord detection (the modifier used with another key) uses NSEvent keyDown monitors, which need only Accessibility; a listen-only tap would need the separate Input Monitoring permission to see keyDown. The Globe key event (key code 179) that macOS sends after a short Fn tap is ignored.
 - **Key combination**: Carbon `RegisterEventHotKey`, intercepted system-wide so it never reaches the frontmost app, and no Accessibility permission needed.
 - **Recording a shortcut**: a pressed modifier is only a candidate; pressing a regular key next records a combination, and releasing the modifier alone records a single-modifier shortcut. Global shortcut listening is paused while recording, and recording ends automatically when the window loses focus.
 - `Start Dictation` / `Stop Dictation` in the menu bar also start and stop dictation.

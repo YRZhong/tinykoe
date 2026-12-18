@@ -4,11 +4,18 @@ import CoreGraphics
 import Foundation
 
 /// Monitors global hotkeys using:
-/// - A passive `CGEventTap` for single modifier keys. NSEvent global/local
-///   monitors are only a fallback while the tap cannot be created (no
-///   Accessibility yet); the two never run together, because events from two
-///   independent sources can interleave out of order and turn one physical
-///   tap into two logical ones.
+/// - A passive `CGEventTap` for single modifier keys (flagsChanged only).
+///   NSEvent global/local monitors are only a fallback while the tap cannot
+///   be created (no Accessibility yet); the two never both deliver modifier
+///   events, because events from two independent sources can interleave out
+///   of order and turn one physical tap into two logical ones.
+/// - NSEvent keyDown monitors, only to notice a modifier used in a chord
+///   (e.g. ⌥A). A listen-only tap does not receive keyDown without the
+///   separate Input Monitoring permission (macOS silently drops it from the
+///   tap's mask), while NSEvent monitors work with Accessibility alone.
+/// - A watchdog that re-enables the tap. macOS disables every keyboard tap
+///   while Secure Event Input is on (any focused password field, including
+///   our own API key field) and sends no notification when it ends.
 /// - Carbon `RegisterEventHotKey` for key combinations (intercepted system-wide, no AX permission needed)
 /// - Temporary Carbon `RegisterEventHotKey` for Esc while a recording session is active
 ///
@@ -28,7 +35,13 @@ final class HotkeyMonitor {
     private static let shortcutHotKeyID: UInt32 = 1
     private static let escapeHotKeyID: UInt32 = 2
     private static let signature: OSType = 0x544B4F45 // "TKOE"
-    private static let doubleTapWindow: TimeInterval = 0.30
+    /// Max gap between the first tap's release and the second tap's press.
+    private static let doubleTapWindow: TimeInterval = 0.35
+    /// The second press of a double-tap must be a tap, not a hold.
+    private static let doubleTapMaxHold: TimeInterval = 0.40
+    /// Fn/Globe: macOS follows a short Fn tap with a keyDown/keyUp of this
+    /// key code. It is part of the Fn press, not a chord.
+    private static let globeKeyCode: UInt16 = 179
     private static let holdMinDuration: TimeInterval = 0.20
 
     private var shortcut: Shortcut = Settings.shared.shortcut
@@ -39,6 +52,9 @@ final class HotkeyMonitor {
     private var globalMonitor: Any?
     private var localMonitor: Any?
     private var axPollTimer: Timer?
+    private var tapWatchdog: Timer?
+    private var chordGlobalMonitor: Any?
+    private var chordLocalMonitor: Any?
 
     private var carbonHandler: EventHandlerRef?
     private var comboHotKeyRef: EventHotKeyRef?
@@ -48,6 +64,8 @@ final class HotkeyMonitor {
     private var isSessionActive = false
     private var keyDownTime: Date?
     private var lastTapTime: Date?
+    /// Double-tap: this press began within `doubleTapWindow` of the last release.
+    private var pressIsSecondTap = false
     private var otherKeyPressedDuringModifier = false
     private var isSuspended = false
     private var isStarted = false
@@ -115,6 +133,7 @@ final class HotkeyMonitor {
         isKeyDown = false
         keyDownTime = nil
         lastTapTime = nil
+        pressIsSecondTap = false
         otherKeyPressedDuringModifier = false
     }
 
@@ -126,6 +145,8 @@ final class HotkeyMonitor {
                 // Fallback until Accessibility is granted and the tap exists.
                 startNSEventMonitors()
                 startAXRetryTimerIfNeeded()
+            } else {
+                startChordMonitors()
             }
         case .combo:
             registerComboHotKey()
@@ -137,14 +158,8 @@ final class HotkeyMonitor {
         axPollTimer = nil
 
         stopNSEventMonitors()
-        if let tap = eventTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-        }
-        if let source = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-            runLoopSource = nil
-        }
-        eventTap = nil
+        stopChordMonitors()
+        destroyEventTap()
 
         if let ref = comboHotKeyRef {
             UnregisterEventHotKey(ref)
@@ -177,9 +192,32 @@ final class HotkeyMonitor {
         }
     }
 
+    /// keyDown-only monitors used alongside the tap, for chord detection.
+    private func startChordMonitors() {
+        stopChordMonitors()
+        chordGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.handleOtherKeyDown(keyCode: event.keyCode)
+        }
+        chordLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.handleOtherKeyDown(keyCode: event.keyCode)
+            return event
+        }
+    }
+
+    private func stopChordMonitors() {
+        if let g = chordGlobalMonitor {
+            NSEvent.removeMonitor(g)
+            chordGlobalMonitor = nil
+        }
+        if let l = chordLocalMonitor {
+            NSEvent.removeMonitor(l)
+            chordLocalMonitor = nil
+        }
+    }
+
     private func handleNSEvent(_ event: NSEvent) {
         if event.type == .keyDown {
-            handleOtherKeyDown()
+            handleOtherKeyDown(keyCode: event.keyCode)
             return
         }
         guard event.type == .flagsChanged else { return }
@@ -203,6 +241,7 @@ final class HotkeyMonitor {
             if self.eventTap != nil {
                 // The tap is now the single source of modifier events.
                 self.stopNSEventMonitors()
+                self.startChordMonitors()
                 self.isKeyDown = false
                 timer.invalidate()
                 self.axPollTimer = nil
@@ -211,15 +250,48 @@ final class HotkeyMonitor {
     }
 
     private func recreateEventTap() {
+        destroyEventTap()
+        startEventTap()
+    }
+
+    /// Disabling alone leaves the tap registered with the window server
+    /// (they piled up, one per settings change); invalidating removes it.
+    private func destroyEventTap() {
+        tapWatchdog?.invalidate()
+        tapWatchdog = nil
         if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
         }
         if let source = runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
             runLoopSource = nil
         }
         eventTap = nil
-        startEventTap()
+    }
+
+    /// Secure Event Input disables the tap, and an immediate re-enable is
+    /// ignored while it lasts. Nothing notifies us when it ends, so poll.
+    private func startTapWatchdog() {
+        tapWatchdog?.invalidate()
+        tapWatchdog = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.checkTapHealth()
+        }
+    }
+
+    private func checkTapHealth() {
+        guard let tap = eventTap, !CGEvent.tapIsEnabled(tap: tap) else { return }
+        guard !IsSecureEventInputEnabled() else { return }
+        // Events were missed while disabled; a release may never have arrived.
+        isKeyDown = false
+        keyDownTime = nil
+        CGEvent.tapEnable(tap: tap, enable: true)
+        if CGEvent.tapIsEnabled(tap: tap) {
+            Log.input.info("CGEventTap re-enabled after being disabled by the system")
+        } else {
+            Log.input.info("CGEventTap could not be re-enabled; recreating it")
+            recreateEventTap()
+        }
     }
 
     private func startEventTap() {
@@ -231,8 +303,9 @@ final class HotkeyMonitor {
             Log.input.info("Accessibility not granted; using NSEvent monitors until it is")
             return
         }
-        let mask: CGEventMask = (1 << CGEventType.flagsChanged.rawValue)
-            | (1 << CGEventType.keyDown.rawValue)
+        // flagsChanged only: keyDown would need Input Monitoring for a
+        // listen-only tap and is handled by the chord monitors instead.
+        let mask: CGEventMask = 1 << CGEventType.flagsChanged.rawValue
 
         let callback: CGEventTapCallBack = { _, type, event, userInfo in
             guard let userInfo else { return Unmanaged.passUnretained(event) }
@@ -259,19 +332,20 @@ final class HotkeyMonitor {
         CGEvent.tapEnable(tap: tap, enable: true)
         eventTap = tap
         runLoopSource = source
+        startTapWatchdog()
         Log.input.info("CGEventTap started for modifier \(self.shortcut.displayTitle, privacy: .public)")
     }
 
     private func handleTapEvent(type: CGEventType, event: CGEvent) {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            Log.input.info("CGEventTap disabled by the system (\(type == .tapDisabledByTimeout ? "timeout" : "secure input", privacy: .public))")
+            isKeyDown = false
+            keyDownTime = nil
             if let tap = eventTap {
+                // Works for a timeout; during Secure Event Input the
+                // watchdog retries once it ends.
                 CGEvent.tapEnable(tap: tap, enable: true)
             }
-            return
-        }
-
-        if type == .keyDown {
-            handleOtherKeyDown()
             return
         }
 
@@ -283,7 +357,8 @@ final class HotkeyMonitor {
         handleModifierTransition(down: down)
     }
 
-    private func handleOtherKeyDown() {
+    private func handleOtherKeyDown(keyCode: UInt16) {
+        guard keyCode != Self.globeKeyCode, keyCode != shortcut.keyCode else { return }
         guard isKeyDown, !otherKeyPressedDuringModifier else { return }
         otherKeyPressedDuringModifier = true
         if triggerMode == .hold {
@@ -427,7 +502,10 @@ final class HotkeyMonitor {
         case .doubleTap:
             if isSessionActive {
                 lastTapTime = nil
+                pressIsSecondTap = false
                 DispatchQueue.main.async { [weak self] in self?.onStop?() }
+            } else {
+                pressIsSecondTap = lastTapTime.map { now.timeIntervalSince($0) <= Self.doubleTapWindow } ?? false
             }
         }
     }
@@ -460,11 +538,14 @@ final class HotkeyMonitor {
             }
         case .doubleTap:
             guard !isSessionActive else { return }
-            if let last = lastTapTime, now.timeIntervalSince(last) <= Self.doubleTapWindow {
+            if pressIsSecondTap && held <= Self.doubleTapMaxHold {
                 lastTapTime = nil
+                pressIsSecondTap = false
                 DispatchQueue.main.async { [weak self] in self?.onStart?() }
             } else {
-                lastTapTime = now
+                // A long hold does not count as the first tap either.
+                lastTapTime = held <= Self.doubleTapMaxHold ? now : nil
+                pressIsSecondTap = false
             }
         }
     }
