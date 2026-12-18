@@ -1,0 +1,47 @@
+name: TinyKoe
+options:
+  deploymentTarget:
+    macOS: "14.0"
+  defaultConfig: Release
+  createIntermediateGroups: true
+
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.11.0
+
+settings:
+  base:
+    PRODUCT_BUNDLE_IDENTIFIER: sb.moe.tinykoe
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    ARCHS: arm64
+    ENABLE_HARDENED_RUNTIME: YES
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  TinyKoe:
+    type: application
+    platform: macOS
+    sources:
+      - path: TinyKoe
+        excludes:
+          - "*.entitlements"
+          - "Info.plist"
+    dependencies:
+      - package: Sparkle
+    settings:
+      base:
+        PRODUCT_NAME: tinykoe
+        INFOPLIST_FILE: TinyKoe/Info.plist
+        CODE_SIGN_ENTITLEMENTS: TinyKoe/TinyKoe.entitlements
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_APP_SANDBOX: NO
+        DEAD_CODE_STRIPPING: YES
+        SWIFT_OPTIMIZATION_LEVEL: "-Osize"
+        GENERATE_INFOPLIST_FILE: NO
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
+    frameworks:
+      - sdk: libz.tbd

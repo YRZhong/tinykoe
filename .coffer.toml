@@ -1,0 +1,13 @@
+# Secrets this project needs, resolved by Coffer (values never live in the repo).
+# Push MOE AI LLC signing & notarization secrets to GitHub Actions with:
+#   coffer unlock && coffer push github
+
+[github]
+repo = "missuo/tinykoe"
+
+[github.secrets]
+DEVELOPER_ID_P12_BASE64   = { ref = "apple/NCFNX3LJ83/developer-id#p12", encode = "base64" }
+DEVELOPER_ID_P12_PASSWORD = "apple/NCFNX3LJ83/developer-id#password"
+NOTARY_APPLE_ID           = "apple/NCFNX3LJ83/notary#apple_id"
+NOTARY_PASSWORD           = "apple/NCFNX3LJ83/notary#app_password"
+NOTARY_TEAM_ID            = "apple/NCFNX3LJ83/notary#team_id"

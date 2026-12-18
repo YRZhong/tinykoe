@@ -1,0 +1,268 @@
+# Builds, signs (MOE AI LLC), notarizes, and publishes a TinyKoe macOS arm64 release
+# with Sparkle EdDSA appcast updates.
+#
+#   git tag v0.1.0 && git push origin v0.1.0   → build, sign, notarize, publish GitHub Release + appcast.xml
+#   Actions → Release → Run workflow           → dry run (build, sign & notarize, upload workflow artifact only)
+#
+# Required GitHub Actions secrets (pushed via `coffer push github`, see .coffer.toml):
+#   DEVELOPER_ID_P12_BASE64     Developer ID Application: MOE AI LLC (NCFNX3LJ83) (.p12, base64)
+#   DEVELOPER_ID_P12_PASSWORD   .p12 export password
+#   NOTARY_APPLE_ID             Apple ID email for notarytool
+#   NOTARY_PASSWORD             App-specific password for notarytool
+#   NOTARY_TEAM_ID              NCFNX3LJ83
+#   SPARKLE_ED_PRIVATE_KEY      Sparkle Ed25519 private key (base64)
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Create/update GitHub Release (unchecked = build & notarize dry run)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  SIGNING_IDENTITY: "Developer ID Application: MOE AI LLC (NCFNX3LJ83)"
+  SPARKLE_TOOLS_VERSION: "2.11.0"
+
+jobs:
+  release:
+    name: Build, Sign & Notarize (macOS arm64)
+    runs-on: macos-26
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select newest Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+
+      - name: Read & validate version
+        id: meta
+        run: |
+          set -euo pipefail
+          VERSION=$(awk -F'"' '/MARKETING_VERSION:/ {print $2; exit}' project.yml)
+          BUILD=$(awk -F'"' '/CURRENT_PROJECT_VERSION:/ {print $2; exit}' project.yml)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match MARKETING_VERSION $VERSION in project.yml"
+            exit 1
+          fi
+          echo "Version: $VERSION (build $BUILD)"
+
+      - name: Import Developer ID certificate
+        env:
+          P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${P12_BASE64:?Missing DEVELOPER_ID_P12_BASE64 secret}"
+          : "${P12_PASSWORD:?Missing DEVELOPER_ID_P12_PASSWORD secret}"
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(openssl rand -hex 24)
+          printf '%s' "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/developer-id.p12"
+
+          security find-identity -v -p codesigning "$KEYCHAIN" | grep -q "$SIGNING_IDENTITY"
+          echo "SIGNING_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+
+      - name: Generate Xcode project & build arm64 Release
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          xcodebuild \
+            -project TinyKoe.xcodeproj \
+            -scheme TinyKoe \
+            -configuration Release \
+            -derivedDataPath build \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
+            build
+
+      - name: Sign app and embedded Sparkle binaries
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release/tinykoe.app"
+          SPARKLE="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
+
+          codesign --force --sign "$SIGNING_IDENTITY" --keychain "$SIGNING_KEYCHAIN" --options runtime --timestamp \
+            "$SPARKLE/XPCServices/Installer.xpc" \
+            "$SPARKLE/XPCServices/Downloader.xpc" \
+            "$SPARKLE/Autoupdate" \
+            "$SPARKLE/Updater.app" \
+            "$APP/Contents/Frameworks/Sparkle.framework"
+
+          codesign --force --sign "$SIGNING_IDENTITY" --keychain "$SIGNING_KEYCHAIN" --options runtime --timestamp \
+            --entitlements TinyKoe/TinyKoe.entitlements \
+            "$APP"
+
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+      - name: Notarize and staple app
+        env:
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          : "${NOTARY_APPLE_ID:?Missing NOTARY_APPLE_ID secret}"
+          : "${NOTARY_PASSWORD:?Missing NOTARY_PASSWORD secret}"
+          : "${NOTARY_TEAM_ID:?Missing NOTARY_TEAM_ID secret}"
+
+          APP="build/Build/Products/Release/tinykoe.app"
+          NOTARY_ZIP="$RUNNER_TEMP/tinykoe-notary.zip"
+          ditto -c -k --keepParent "$APP" "$NOTARY_ZIP"
+
+          xcrun notarytool submit "$NOTARY_ZIP" \
+            --apple-id "$NOTARY_APPLE_ID" \
+            --password "$NOTARY_PASSWORD" \
+            --team-id "$NOTARY_TEAM_ID" \
+            --wait
+
+          xcrun stapler staple "$APP"
+          xcrun stapler validate "$APP"
+          spctl --assess --type execute --verbose=4 "$APP"
+          rm -f "$NOTARY_ZIP"
+
+      - name: Package arm64 ZIP, DMG, and signed Sparkle appcast.xml
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD: ${{ steps.meta.outputs.build }}
+        run: |
+          set -euo pipefail
+          : "${SPARKLE_ED_PRIVATE_KEY:?Missing SPARKLE_ED_PRIVATE_KEY secret}"
+
+          APP="build/Build/Products/Release/tinykoe.app"
+          DIST="dist"
+          mkdir -p "$DIST"
+
+          ZIP_NAME="TinyKoe-${VERSION}-arm64.zip"
+          DMG_NAME="TinyKoe-${VERSION}-arm64.dmg"
+
+          # Create Sparkle-compatible ZIP preserving symlinks & stapled ticket
+          ditto -c -k --keepParent "$APP" "$DIST/$ZIP_NAME"
+
+          # Create drag-to-Applications DMG and sign it
+          DMG_STAGE="$RUNNER_TEMP/dmg-stage"
+          rm -rf "$DMG_STAGE"
+          mkdir -p "$DMG_STAGE"
+          ditto "$APP" "$DMG_STAGE/tinykoe.app"
+          ln -s /Applications "$DMG_STAGE/Applications"
+          hdiutil create -volname "TinyKoe ${VERSION}" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DIST/$DMG_NAME"
+          codesign --force --sign "$SIGNING_IDENTITY" --keychain "$SIGNING_KEYCHAIN" --timestamp "$DIST/$DMG_NAME"
+
+          # Locate Sparkle sign_update from SPM artifacts (fallback to downloading release tarball)
+          SIGN_UPDATE=$(find build/SourcePackages -name "sign_update" -type f | head -n 1 || true)
+          if [[ -z "$SIGN_UPDATE" ]]; then
+            curl -fL "https://github.com/sparkle-project/Sparkle/releases/download/${SPARKLE_TOOLS_VERSION}/Sparkle-${SPARKLE_TOOLS_VERSION}.tar.xz" \
+              -o "$RUNNER_TEMP/sparkle.tar.xz"
+            mkdir -p "$RUNNER_TEMP/sparkle"
+            tar -xJf "$RUNNER_TEMP/sparkle.tar.xz" -C "$RUNNER_TEMP/sparkle"
+            SIGN_UPDATE="$RUNNER_TEMP/sparkle/bin/sign_update"
+          fi
+
+          KEY_FILE="$RUNNER_TEMP/sparkle_ed.key"
+          printf '%s' "$SPARKLE_ED_PRIVATE_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+
+          SIG_OUTPUT=$("$SIGN_UPDATE" --ed-key-file "$KEY_FILE" "$DIST/$ZIP_NAME")
+          ED_SIG=$(echo "$SIG_OUTPUT" | sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p')
+          ZIP_LEN=$(stat -f%z "$DIST/$ZIP_NAME")
+          PUB_DATE=$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S +0000")
+          DOWNLOAD_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/${ZIP_NAME}"
+
+          python3 - "$DIST/appcast.xml" "$GITHUB_REPOSITORY" "$VERSION" "$BUILD" "$PUB_DATE" "$DOWNLOAD_URL" "$ZIP_LEN" "$ED_SIG" <<'PY'
+          import sys
+          out_path, repo, version, build, pub_date, url, length, ed_sig = sys.argv[1:]
+          xml = f"""<?xml version="1.0" encoding="utf-8"?>
+          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <channel>
+              <title>TinyKoe Updates</title>
+              <link>https://github.com/{repo}/releases</link>
+              <description>Most recent changes with links to updates.</description>
+              <language>en</language>
+              <item>
+                <title>Version {version}</title>
+                <pubDate>{pub_date}</pubDate>
+                <sparkle:version>{build}</sparkle:version>
+                <sparkle:shortVersionString>{version}</sparkle:shortVersionString>
+                <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+                <enclosure
+                  url="{url}"
+                  length="{length}"
+                  type="application/octet-stream"
+                  sparkle:edSignature="{ed_sig}"
+                  sparkle:os="macos" />
+              </item>
+            </channel>
+          </rss>
+          """
+          lines = [line[10:] if line.startswith(" " * 10) else line for line in xml.splitlines()]
+          with open(out_path, "w", encoding="utf-8") as f:
+              f.write("\n".join(lines).lstrip() + "\n")
+          PY
+
+          rm -f "$KEY_FILE"
+          ls -lh "$DIST"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinyKoe-${{ steps.meta.outputs.version }}-arm64
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish == true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "TinyKoe ${VERSION}" \
+              --generate-notes
+          fi
+
+      - name: Clean up signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/sparkle_ed.key" "$RUNNER_TEMP/developer-id.p12"
