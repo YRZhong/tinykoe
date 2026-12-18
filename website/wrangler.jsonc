@@ -1,0 +1,15 @@
+// Static site for https://tiny.koe.li, served by Cloudflare Workers (assets only).
+//   npx wrangler deploy
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "tinykoe-website",
+  "account_id": "fdd0638bdd4ee04d58cd94834878217d",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "404-page"
+  },
+  "routes": [
+    { "pattern": "tiny.koe.li", "custom_domain": true }
+  ]
+}

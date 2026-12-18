@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TinyKoe promo scene</title>
+<!--
+  The promo video, as one deterministic page: render(t) draws the frame at
+  t seconds. render.mjs steps t at 30 fps and pipes screenshots to ffmpeg.
+  Open this file in a browser and add #play to preview it in real time.
+-->
+<style>
+
+  :root {
+    --bg: #111110;
+    --ink: #f1ede4;
+    --mute: #8d8a82;
+    --line: #2a2926;
+    --led: #ff4b1f;
+    --serif: -apple-system, "SF Pro Display", sans-serif;
+    --sans: -apple-system, "SF Pro Text", sans-serif;
+    --mono: -apple-system, "SF Pro Text", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+  #stage {
+    position: relative; width: 1920px; height: 1080px; overflow: hidden;
+    background:
+      radial-gradient(1200px 700px at 50% 38%, #1d1c1a 0%, var(--bg) 60%, #0b0b0a 100%);
+    color: var(--ink); font-family: var(--sans);
+  }
+  /* film grain, fixed so it doesn't shimmer frame to frame */
+  #grain { position: absolute; inset: 0; opacity: .07; pointer-events: none; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+  .scene { position: absolute; inset: 0; opacity: 0; }
+  .abs { position: absolute; }
+
+  /* ---------- 1. Intro ---------- */
+  #s1 .icon { left: 50%; top: 200px; width: 300px; height: 300px; margin-left: -150px; }
+  #s1 .icon img { width: 100%; height: 100%; }
+  #s1 .glow { position: absolute; left: 77.4%; top: 49.8%; width: 90px; height: 90px; margin: -45px 0 0 -45px;
+    border-radius: 50%; background: radial-gradient(circle, rgba(255,75,31,.85) 0%, rgba(255,75,31,.25) 35%, transparent 70%); }
+  #s1 .title { width: 100%; top: 540px; text-align: center; font-family: var(--serif); font-weight: 700; font-size: 150px; letter-spacing: -4.5px; line-height: 1; }
+  #s1 .tag { width: 100%; top: 730px; text-align: center; font-size: 38px; font-weight: 500; color: var(--mute); letter-spacing: -0.5px; }
+  #s1 .tag em { font-style: normal; color: var(--ink); }
+  .grad { background: linear-gradient(92deg, #f2471c 10%, #ff8a3d 90%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+  /* ---------- 2. Demo ---------- */
+  .caption { left: 150px; top: 125px; font-family: var(--serif); font-weight: 700; font-size: 104px; line-height: 1; letter-spacing: -3px; }
+  .caption span { position: absolute; left: 0; top: 0; white-space: nowrap; }
+  .step { left: 154px; top: 90px; font-family: var(--mono); font-weight: 600; font-size: 20px; color: var(--mute); letter-spacing: 2px; text-transform: uppercase; }
+  .window { background: #fbfaf7; border-radius: 18px; overflow: hidden; color: #1b1b1a;
+    box-shadow: 0 50px 120px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06); }
+  .titlebar { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 9px; position: relative; }
+  .titlebar i { width: 14px; height: 14px; border-radius: 50%; display: block; }
+  .titlebar i:nth-child(1) { background: #ff5f57; } .titlebar i:nth-child(2) { background: #febc2e; } .titlebar i:nth-child(3) { background: #28c840; }
+  .titlebar b { position: absolute; left: 0; right: 0; text-align: center; font-weight: 600; font-size: 17px; color: #4a4740; }
+  #doc { left: 700px; top: 250px; width: 1060px; height: 560px; }
+  #doc .body { padding: 26px 56px 44px; font-size: 27px; line-height: 1.6; }
+  #doc h3 { font-family: var(--serif); font-weight: 700; font-size: 44px; letter-spacing: -1.5px; margin-bottom: 14px; }
+  #doc .muted { color: #8a867d; }
+  #doc .ins { background: rgba(255,75,31,0); border-radius: 6px; }
+  .caret { display: inline-block; width: 3px; height: 32px; background: #1b1b1a; vertical-align: -6px; margin-left: 2px; }
+  .key { left: 160px; top: 600px; width: 250px; height: 150px; border-radius: 26px;
+    background: linear-gradient(#2b2a27, #1c1b19); border: 1px solid #3b3a36; color: var(--ink);
+    font-family: var(--sans); padding: 22px 26px; }
+  .key .sym { font-size: 56px; line-height: 1; }
+  .key .lbl { position: absolute; left: 26px; bottom: 20px; font-family: var(--mono); font-weight: 600; font-size: 17px; color: var(--mute); letter-spacing: 1px; }
+  .key .dot { position: absolute; right: 24px; top: 26px; width: 14px; height: 14px; border-radius: 50%; background: var(--led); }
+  .keynote { left: 160px; top: 780px; font-family: var(--sans); font-weight: 500; font-size: 22px; color: var(--mute); }
+
+  /* the HUD, drawn to match TinyKoe's real panel */
+  #hud { left: 1230px; top: 860px; transform-origin: 50% 50%; }
+  .hud { position: absolute; background: #0c0c0c; border: 1.5px solid #3d3d3d; border-radius: 34px; overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0,0,0,.6); }
+  .hud .x, .hud .ok { position: absolute; width: 58px; height: 58px; border-radius: 50%; bottom: 12px; display: grid; place-items: center; }
+  .hud .x { left: 12px; background: #4a4a4a; }
+  .hud .ok { right: 12px; background: #fff; }
+  .hud .x svg, .hud .ok svg { width: 24px; height: 24px; }
+  .hud .dots { position: absolute; bottom: 30px; left: 50%; display: flex; gap: 8px; align-items: center; }
+  .hud .dots i { display: block; width: 7px; border-radius: 4px; background: #fff; }
+  .hud .text { position: absolute; left: 34px; right: 34px; top: 26px; font-size: 32px; line-height: 1.3; color: #fff; overflow: hidden; }
+  .hud .done { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 30px; font-weight: 500; color: #fff; }
+  .hud .done svg { width: 34px; height: 34px; }
+
+  /* ---------- 3. Engines ---------- */
+  #s3 .h { left: 150px; top: 150px; font-family: var(--serif); font-weight: 700; font-size: 96px; line-height: 1.02; letter-spacing: -2.5px; }
+  .card { left: 150px; width: 660px; padding: 34px 38px; border-radius: 22px; border: 1px solid var(--line); background: rgba(255,255,255,.025); }
+  .card .k { font-family: var(--mono); font-weight: 600; font-size: 16px; letter-spacing: 3px; color: var(--mute); text-transform: uppercase; }
+  .card .t { font-size: 40px; font-weight: 700; letter-spacing: -1px; margin: 12px 0 10px; }
+  .card .d { font-size: 26px; color: #bdb8ad; line-height: 1.45; }
+  .shot img { display: block; width: 100%; filter: drop-shadow(0 40px 60px rgba(0,0,0,.55)) drop-shadow(0 0 1px rgba(255,255,255,.25)); }
+  #prov { left: 900px; top: 170px; width: 900px; }
+
+  /* ---------- 4. Shortcuts ---------- */
+  #s4 .h { width: 100%; top: 170px; text-align: center; font-family: var(--serif); font-weight: 700; font-size: 96px; letter-spacing: -2.5px; }
+  #s4 .row { width: 100%; top: 380px; display: flex; justify-content: center; gap: 44px; }
+  .cap { width: 300px; height: 200px; border-radius: 30px; background: linear-gradient(#2b2a27, #1c1b19); border: 1px solid #3b3a36;
+    position: relative; padding: 28px 32px; }
+  .cap .sym { font-size: 72px; line-height: 1; }
+  .cap .lbl { position: absolute; left: 32px; bottom: 26px; font-family: var(--mono); font-weight: 600; font-size: 18px; color: var(--mute); letter-spacing: 1px; }
+  #s4 .modes { width: 100%; top: 700px; display: flex; justify-content: center; gap: 22px; }
+  .chip { font-family: var(--sans); font-weight: 600; font-size: 28px; padding: 18px 34px; border-radius: 999px; border: 1px solid #3b3a36; color: var(--mute); }
+  .chip.on { background: var(--ink); color: #111; border-color: var(--ink); }
+  #s4 .note { width: 100%; top: 840px; font-weight: 500; text-align: center; font-size: 30px; color: var(--mute); }
+
+  /* ---------- 5. Usage ---------- */
+  #s5 .h { left: 150px; top: 300px; font-family: var(--serif); font-weight: 700; font-size: 96px; line-height: 1.02; letter-spacing: -2.5px; }
+  #s5 .d { left: 154px; top: 600px; width: 560px; font-size: 30px; line-height: 1.45; color: #bdb8ad; }
+  #usage { left: 860px; top: 130px; width: 910px; }
+
+  /* ---------- 6. End card ---------- */
+  #s6 .icon { left: 50%; top: 170px; width: 220px; height: 220px; margin-left: -110px; }
+  #s6 .icon img { width: 100%; }
+  #s6 .title { width: 100%; top: 420px; text-align: center; font-family: var(--serif); font-weight: 700; font-size: 130px; letter-spacing: -4px; line-height: 1; }
+  #s6 .facts { width: 100%; top: 600px; display: flex; justify-content: center; gap: 18px; }
+  #s6 .facts span { font-family: var(--sans); font-weight: 600; font-size: 24px; padding: 12px 24px; border: 1px solid #3b3a36; border-radius: 999px; color: #cfcac0; }
+  #s6 .url { width: 100%; top: 735px; text-align: center; font-family: var(--serif); font-weight: 700; font-size: 84px; letter-spacing: -1.5px; }
+  #s6 .req { width: 100%; top: 880px; text-align: center; font-family: var(--mono); font-weight: 600; font-size: 20px; color: var(--mute); letter-spacing: 2px; }
+  #fade { position: absolute; inset: 0; background: #000; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <section class="scene" id="s1">
+    <div class="abs icon"><img src="../public/img/icon.png" alt=""><div class="glow"></div></div>
+    <div class="abs title">TinyKoe</div>
+    <div class="abs tag">Voice input that lives in your <em>menu bar</em>.</div>
+  </section>
+
+  <section class="scene" id="s2">
+    <div class="abs step" id="step">01 / 03</div>
+    <div class="abs caption" id="cap"><span>Hold a key.</span><span>Speak.</span><span>Let go.</span></div>
+    <div class="abs key" id="key"><div class="sym">⌥</div><div class="dot"></div><div class="lbl">RIGHT OPTION</div></div>
+    <div class="abs keynote" id="keynote">or Fn, or ⌥Space. Your pick.</div>
+
+    <div class="abs window" id="doc">
+      <div class="titlebar"><i></i><i></i><i></i><b>launch-notes.md</b></div>
+      <div class="body">
+        <h3>Friday</h3>
+        <div class="muted">Fix the settings focus ring. Done.</div>
+        <div class="muted">Write the release notes for 0.1.3. Done.</div>
+        <div><span class="ins" id="ins"></span><span class="caret" id="caret"></span></div>
+      </div>
+    </div>
+
+    <div class="abs" id="hud">
+      <div class="hud" id="hudbox">
+        <div class="text" id="hudtext"></div>
+        <div class="dots" id="dots"></div>
+        <div class="x"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></div>
+        <div class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+        <div class="done" id="hudDone"><svg viewBox="0 0 24 24" fill="none" stroke="#3ddc84" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3 6-6.5"/></svg>Done</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="scene" id="s3">
+    <div class="abs h">Free out of<br><span class="grad">the box.</span></div>
+    <div class="abs card" id="c1" style="top: 470px"><div class="k">Default</div><div class="t">Doubao IME</div><div class="d">Free. No account, no API key. Works the moment you install.</div></div>
+    <div class="abs card" id="c2" style="top: 720px"><div class="k">Bring your key</div><div class="t">Doubao ASR</div><div class="d">Reads the text around your cursor, so names and jargon come out right.</div></div>
+    <div class="abs shot" id="prov"><img src="../public/img/settings-provider.png" alt=""></div>
+  </section>
+
+  <section class="scene" id="s4">
+    <div class="abs h">Your key. <span class="grad">Your way.</span></div>
+    <div class="abs row">
+      <div class="cap" id="k1"><div class="sym">fn</div><div class="lbl">GLOBE</div></div>
+      <div class="cap" id="k2"><div class="sym">⌥</div><div class="lbl">RIGHT OPTION</div></div>
+      <div class="cap" id="k3"><div class="sym">⌥ ␣</div><div class="lbl">OPTION SPACE</div></div>
+    </div>
+    <div class="abs modes"><div class="chip" id="m1">Hold</div><div class="chip" id="m2">Tap</div><div class="chip" id="m3">Double-tap</div></div>
+    <div class="abs note">Press Esc any time to cancel.</div>
+  </section>
+
+  <section class="scene" id="s5">
+    <div class="abs h">Watch your<br><span class="grad">streak grow.</span></div>
+    <div class="abs d">Daily totals only, kept on your Mac. Not a single transcript is stored.</div>
+    <div class="abs shot" id="usage"><img src="../public/img/settings-usage.png" alt=""></div>
+  </section>
+
+  <section class="scene" id="s6">
+    <div class="abs icon"><img src="../public/img/icon.png" alt=""></div>
+    <div class="abs title">TinyKoe</div>
+    <div class="abs facts"><span>Free</span><span>Swift + AppKit</span><span>~5 MB</span><span>No account</span></div>
+    <div class="abs url"><span class="grad">tiny.koe.li</span></div>
+    <div class="abs req">MACOS 14+ · APPLE SILICON</div>
+  </section>
+
+  <div id="grain"></div>
+  <div id="fade"></div>
+</div>
+
+<script>
+const DURATION = 30;
+const $ = (s) => document.querySelector(s);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const outCubic = (x) => 1 - Math.pow(1 - x, 3);
+const inOut = (x) => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const outBack = (x) => { const c = 1.5; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+// fade in over [a, a+fi], hold, fade out over [b-fo, b]
+const life = (t, a, b, fi = .5, fo = .5) => Math.min(prog(t, a, a + fi), 1 - prog(t, b - fo, b));
+// a rise-in: returns [opacity, translateY]
+const rise = (t, a, d = .7, dist = 40) => { const p = outCubic(prog(t, a, a + d)); return [p, (1 - p) * dist]; };
+const set = (el, o, y = 0, s = 1, x = 0) => { el.style.opacity = o; el.style.transform = `translate(${x}px, ${y}px) scale(${s})`; };
+
+// Scene windows (seconds)
+const S = { s1: [0, 3.8], s2: [3.6, 14.6], s3: [14.4, 20.6], s4: [20.4, 24.4], s5: [24.2, 27.4], s6: [27.2, 30] };
+
+const TRANSCRIPT = "Ship the TinyKoe landing page today, then send the link to the team.";
+const WORDS = TRANSCRIPT.split(" ");
+const T = { press: 5.0, talk: 6.4, talkEnd: 10.4, release: 11.0, done: 11.5, paste: 11.55 };
+
+const dots = $("#dots");
+for (let i = 0; i < 11; i++) dots.appendChild(document.createElement("i"));
+
+function hudFrame(t) {
+  const box = $("#hudbox"), hud = $("#hud");
+  const appear = prog(t, T.press + .1, T.press + .45);
+  const gone = prog(t, T.done + .9, T.done + 1.3);
+  hud.style.opacity = appear * (1 - gone);
+  hud.style.transform = `scale(${.86 + .14 * outBack(appear)})`;
+
+  // compact pill -> text panel -> small "Done" pill
+  const grow = inOut(prog(t, T.talk, T.talk + .45));
+  const shrink = inOut(prog(t, T.done - .05, T.done + .3));
+  let w = 360 + (720 - 360) * grow, h = 96 + (200 - 96) * grow;
+  w = w + (300 - w) * shrink; h = h + (96 - h) * shrink;
+  box.style.width = w + "px"; box.style.height = h + "px";
+  box.style.left = (-w / 2) + "px"; box.style.top = (-h) + "px";
+
+  // live words
+  const n = Math.floor(WORDS.length * clamp((t - T.talk - .3) / (T.talkEnd - T.talk - .3)));
+  const shown = WORDS.slice(0, n).join(" ");
+  $("#hudtext").textContent = shown;
+  $("#hudtext").style.opacity = grow * (1 - shrink);
+
+  // waveform: louder while talking, settles after release
+  const speaking = t > T.talk - .4 && t < T.talkEnd + .2;
+  const level = t < T.release ? (speaking ? .9 : .25) : Math.max(0, .25 * (1 - prog(t, T.release, T.release + .3)));
+  const ds = dots.children;
+  for (let i = 0; i < ds.length; i++) {
+    const wob = Math.abs(Math.sin(t * 9.5 + i * .85) * Math.sin(t * 3.1 + i * 1.7));
+    const hgt = 7 + level * 38 * wob * (1 - Math.abs(i - 5) / 7);
+    ds[i].style.height = hgt + "px";
+  }
+  dots.style.transform = `translateX(-50%)`;
+  dots.style.opacity = 1 - shrink;
+  box.querySelector(".x").style.opacity = 1 - shrink;
+  box.querySelector(".ok").style.opacity = 1 - shrink;
+  $("#hudDone").style.opacity = prog(t, T.done + .15, T.done + .35);
+}
+
+function render(t) {
+  for (const [id, [a, b]] of Object.entries(S)) {
+    const el = document.getElementById(id);
+    const o = life(t, a, b, id === "s1" ? .01 : .4, id === "s6" ? .01 : .4);
+    el.style.opacity = o;
+    el.style.display = o > 0 ? "block" : "none";
+  }
+
+  // 1. intro
+  if (t < S.s1[1]) {
+    const p = outCubic(prog(t, .1, 1.3));
+    set($("#s1 .icon"), p, (1 - p) * 30, .92 + .08 * p);
+    $("#s1 .glow").style.opacity = .55 + .45 * Math.sin(t * 4.2) ** 2;
+    set($("#s1 .title"), ...rise(t, .7, .8, 50));
+    set($("#s1 .tag"), ...rise(t, 1.3, .8, 30));
+  }
+
+  // 2. the demo
+  if (t > S.s2[0] && t < S.s2[1]) {
+    const s = t - S.s2[0];
+    set($("#doc"), ...rise(t, S.s2[0] + .1, .8, 50));
+    const caps = $("#cap").children;
+    const k = t < T.talk - .2 ? 0 : t < T.release ? 1 : 2;
+    const starts = [S.s2[0] + .4, T.talk - .2, T.release];
+    for (let i = 0; i < 3; i++) {
+      const on = i === k ? outCubic(prog(t, starts[i], starts[i] + .5)) : 0;
+      set(caps[i], on, (1 - on) * 30);
+    }
+    $("#step").textContent = `0${k + 1} / 03`;
+    $("#step").style.opacity = prog(t, S.s2[0] + .4, S.s2[0] + .9);
+
+    // the key goes down and comes back up
+    const down = t >= T.press && t < T.release;
+    const kp = rise(t, S.s2[0] + .5, .7, 40);
+    const press = down ? outCubic(prog(t, T.press, T.press + .08)) : 0;
+    const key = $("#key");
+    set(key, kp[0], kp[1] + press * 10);
+    key.style.boxShadow = down
+      ? "0 2px 0 #0b0b0a, 0 0 0 2px rgba(255,75,31,.6), 0 0 60px rgba(255,75,31,.25)"
+      : "0 12px 0 #0b0b0a, 0 30px 50px rgba(0,0,0,.4)";
+    key.querySelector(".dot").style.opacity = down ? .65 + .35 * Math.sin(t * 7) ** 2 : .15;
+    set($("#keynote"), ...rise(t, S.s2[0] + .9, .7, 20));
+
+    hudFrame(t);
+
+    // paste: the words land at the caret
+    const ins = $("#ins");
+    const pasted = t >= T.paste;
+    ins.textContent = pasted ? TRANSCRIPT : "";
+    ins.style.background = `rgba(255,75,31,${pasted ? .22 * (1 - prog(t, T.paste + .2, T.paste + 1.4)) : 0})`;
+    $("#caret").style.opacity = (Math.floor(s * 1.9) % 2 === 0) ? 1 : 0;
+  }
+
+  // 3. engines
+  if (t > S.s3[0] && t < S.s3[1]) {
+    set($("#s3 .h"), ...rise(t, S.s3[0] + .2, .8, 40));
+    set($("#c1"), ...rise(t, S.s3[0] + .9, .7, 40));
+    set($("#c2"), ...rise(t, S.s3[0] + 2.1, .7, 40));
+    const p = outCubic(prog(t, S.s3[0] + .4, S.s3[0] + 1.4));
+    set($("#prov"), p, (1 - p) * 80, .97 + .03 * p);
+  }
+
+  // 4. shortcuts & modes
+  if (t > S.s4[0] && t < S.s4[1]) {
+    set($("#s4 .h"), ...rise(t, S.s4[0] + .2, .7, 40));
+    ["#k1", "#k2", "#k3"].forEach((id, i) => {
+      const [o, y] = rise(t, S.s4[0] + .5 + i * .18, .6, 50);
+      const pulse = Math.max(0, 1 - Math.abs(t - (S.s4[0] + 1.5 + i * .5)) / .22);
+      const el = $(id);
+      set(el, o, y + pulse * 8);
+      el.style.boxShadow = pulse > 0
+        ? `0 ${12 - pulse * 10}px 0 #0b0b0a, 0 0 0 2px rgba(255,75,31,${.6 * pulse})`
+        : "0 12px 0 #0b0b0a, 0 30px 50px rgba(0,0,0,.4)";
+    });
+    const which = Math.floor(clamp((t - S.s4[0] - 1.4) / .8, 0, 2.99));
+    ["#m1", "#m2", "#m3"].forEach((id, i) => {
+      const el = $(id);
+      set(el, ...rise(t, S.s4[0] + 1.0 + i * .12, .6, 30));
+      el.classList.toggle("on", t > S.s4[0] + 1.4 && i === which);
+    });
+    set($("#s4 .note"), ...rise(t, S.s4[0] + 2.2, .6, 20));
+  }
+
+  // 5. usage
+  if (t > S.s5[0] && t < S.s5[1]) {
+    set($("#s5 .h"), ...rise(t, S.s5[0] + .2, .8, 40));
+    set($("#s5 .d"), ...rise(t, S.s5[0] + .7, .8, 30));
+    const p = outCubic(prog(t, S.s5[0] + .3, S.s5[0] + 1.3));
+    set($("#usage"), p, (1 - p) * 80, .97 + .03 * p);
+  }
+
+  // 6. end card
+  if (t > S.s6[0]) {
+    const p = outCubic(prog(t, S.s6[0] + .1, S.s6[0] + 1));
+    set($("#s6 .icon"), p, (1 - p) * 30, .9 + .1 * p);
+    set($("#s6 .title"), ...rise(t, S.s6[0] + .35, .8, 40));
+    set($("#s6 .facts"), ...rise(t, S.s6[0] + .7, .7, 30));
+    set($("#s6 .url"), ...rise(t, S.s6[0] + 1.0, .8, 30));
+    set($("#s6 .req"), ...rise(t, S.s6[0] + 1.3, .7, 20));
+  }
+
+  $("#fade").style.opacity = Math.max(1 - prog(t, 0, .35), prog(t, DURATION - .6, DURATION));
+}
+
+window.render = render;
+window.DURATION = DURATION;
+if (location.hash === "#play") {
+  const t0 = performance.now();
+  const loop = () => { render(((performance.now() - t0) / 1000) % DURATION); requestAnimationFrame(loop); };
+  loop();
+} else {
+  render(Number(location.hash.slice(1)) || 0);
+}
+</script>
+</body>
+</html>

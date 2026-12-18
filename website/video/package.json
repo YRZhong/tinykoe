@@ -1,0 +1,11 @@
+{
+  "name": "tinykoe-promo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "render": "node render.mjs silent.mp4 && python3 music.py music.wav && sh mux.sh"
+  },
+  "dependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}

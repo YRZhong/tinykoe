@@ -1,0 +1,5 @@
+.wrangler/
+video/node_modules/
+video/silent.mp4
+video/music.wav
+video/still-*.png
