@@ -113,6 +113,16 @@ Key combinations such as ⌥Space work even before Accessibility is granted.
 - Usage statistics are counts per day (sessions, characters, seconds) stored locally in `~/Library/Application Support/tinykoe/usage.json`. No transcript text is ever stored. You can clear the stats in **Settings → Usage**.
 - Your API keys stay in the macOS Keychain.
 
+## Goals and scope
+
+TinyKoe has one job: press a key, speak, and get your words where you are typing. The goal is to stay **small, simple and fast**, and that means saying no to most things:
+
+- **Few engines.** A free default plus a small number of engines you bring your own key for. A new provider has to be clearly better than the ones already here, not just different.
+- **Few features and settings.** Each one has to earn its place in everyday dictation. Anything that makes the app heavier, slower or harder to understand stays out.
+- **Requests that add complexity will usually be declined**, even good ideas. If you want a fuller toolbox (LLM rewriting, custom prompts, more providers), [Koe](https://github.com/missuo/koe) is the full-featured sibling.
+
+Bug reports and fixes that keep TinyKoe small are always welcome.
+
 ## Building from source
 
 You need Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
