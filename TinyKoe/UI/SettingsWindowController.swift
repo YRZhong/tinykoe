@@ -92,10 +92,14 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     private let revealKeyButton = NSButton()
     private var isAPIKeyVisible = false
     private var apiKeySaveTimer: Timer?
+    /// Re-reads the permissions while the window is open. Access is granted in
+    /// System Settings, and nothing tells the app when that happens: TinyKoe
+    /// does not always become active again when the user comes back.
+    private var permissionTimer: Timer?
     private var firstResponderObservation: NSKeyValueObservation?
     private let testButton = NSButton(title: "Test", target: nil, action: nil)
-    private let testStatusLabel = NSTextField(labelWithString: "")
-    private let testStatusSpacer = NSView()
+    /// What the key subtitle says when no test result is showing.
+    private var keyHint = ""
 
     private let hotwordsScroll = NSScrollView()
     private let hotwordsTextView = NSTextView()
@@ -185,6 +189,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         refreshPermissions()
         refreshStats()
         heatmapView.refresh()
+        startPermissionTimer()
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         clearFocus()
@@ -508,23 +513,10 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         keyRight.alignment = .centerY
         keyRight.spacing = 8
 
-        testStatusLabel.font = .systemFont(ofSize: 11.5)
-        testStatusLabel.textColor = Self.subtitleColor
-        // Hidden while empty so it takes no space and the key row stays
-        // vertically centered against the title.
-        testStatusLabel.isHidden = true
-
-        // An invisible spacer mirrors the status line above the key row, so
-        // the row stays centered against the "API Key" title when a status
-        // message is showing.
-        testStatusSpacer.translatesAutoresizingMaskIntoConstraints = false
-        testStatusSpacer.isHidden = true
-        let keyRightCol = NSStackView(views: [testStatusSpacer, keyRight, testStatusLabel])
-        keyRightCol.orientation = .vertical
-        keyRightCol.alignment = .trailing
-        keyRightCol.spacing = 8
-        testStatusSpacer.heightAnchor.constraint(equalTo: testStatusLabel.heightAnchor).isActive = true
-        testStatusSpacer.widthAnchor.constraint(equalToConstant: 1).isActive = true
+        // Test results replace the subtitle, so the row never changes size.
+        // A long error is cut short; the tooltip has all of it.
+        keySubtitleLabel.lineBreakMode = .byTruncatingTail
+        keySubtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         modelPopUp.target = self
         modelPopUp.action = #selector(modelChanged)
@@ -536,7 +528,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
 
         let asrCard = CardView()
         embed(makeCardList([
-            makeSettingRow(title: "API Key", subtitle: "", control: keyRightCol, subtitleLabel: keySubtitleLabel),
+            makeSettingRow(title: "API Key", subtitle: "", control: keyRight, subtitleLabel: keySubtitleLabel),
             modelHairline,
             modelRow,
         ]), in: asrCard)
@@ -1045,13 +1037,13 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         let placeholder: String
         switch engine {
         case .openAI:
-            keySubtitleLabel.stringValue = "Create one at platform.openai.com/api-keys"
+            keyHint = "Create one at platform.openai.com/api-keys"
             placeholder = "Paste OpenAI API key"
         case .gemini:
-            keySubtitleLabel.stringValue = "Create one at aistudio.google.com/apikey"
+            keyHint = "Create one at aistudio.google.com/apikey"
             placeholder = "Paste Gemini API key"
         case .doubaoASR, .doubaoIME:
-            keySubtitleLabel.stringValue = "Supports both Pay-as-you-go and Agent Plan keys"
+            keyHint = "Supports both Pay-as-you-go and Agent Plan keys"
             placeholder = "Paste X-Api-Key"
         }
         secureKeyField.placeholderString = placeholder
@@ -1250,11 +1242,12 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         }
     }
 
+    /// Shows a test result in place of the key subtitle; "" brings the
+    /// subtitle back.
     private func setTestStatus(_ text: String, color: NSColor = SettingsWindowController.subtitleColor) {
-        testStatusLabel.stringValue = text
-        testStatusLabel.textColor = color
-        testStatusLabel.isHidden = text.isEmpty
-        testStatusSpacer.isHidden = text.isEmpty
+        keySubtitleLabel.stringValue = text.isEmpty ? keyHint : text
+        keySubtitleLabel.textColor = text.isEmpty ? Self.subtitleColor : color
+        keySubtitleLabel.toolTip = text.isEmpty ? nil : text
     }
 
     /// Highlights the input box that holds the cursor. Driven by the window's
@@ -1280,6 +1273,18 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
 
     func windowWillClose(_ notification: Notification) {
         saveAPIKeyNow()
+        permissionTimer?.invalidate()
+        permissionTimer = nil
+    }
+
+    private func startPermissionTimer() {
+        guard permissionTimer == nil else { return }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            self?.refreshPermissions()
+        }
+        // Keep ticking while a menu or popup is open.
+        RunLoop.main.add(timer, forMode: .common)
+        permissionTimer = timer
     }
 
     func textDidChange(_ notification: Notification) {
