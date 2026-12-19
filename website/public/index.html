@@ -332,7 +332,7 @@
       <div>
         <div class="section-head">
           <h2 class="reveal">Free out of the box.</h2>
-          <p class="reveal">Start with the free engine. Bring your own Doubao or OpenAI key when you want recognition that reads the room.</p>
+          <p class="reveal">Start with the free engine. Bring your own Doubao, OpenAI or Gemini key when you want recognition that reads the room.</p>
         </div>
         <div class="engines">
           <div class="engine reveal"><span class="tag">Default</span><h3>Doubao IME</h3><p>The engine behind the Doubao input method. No sign-up, no key. It works the moment you install.</p></div>
@@ -350,10 +350,17 @@
               <tr><td><code>gpt-transcribe</code></td><td>Most accurate, right after you stop</td></tr>
             </table>
           </div>
+          <div class="engine reveal"><span class="tag">Your key</span><h3>Gemini</h3>
+            <p>Google's new transcription models, with your hotwords. Fast, inexpensive, and the free tier works too.</p>
+            <table>
+              <tr><td><code>gemini-transcribe-live-1</code></td><td>Text appears while you speak</td></tr>
+              <tr><td><code>gemini-transcribe-1</code></td><td>Half the price, right after you stop</td></tr>
+            </table>
+          </div>
         </div>
       </div>
       <div class="panel cool reveal">
-        <img class="win" src="/img/settings-provider.png" alt="TinyKoe Settings, Provider tab: OpenAI engine, API key, model, window context and hotwords" width="1560" height="1160" loading="lazy">
+        <img class="win" src="/img/settings-provider.png" alt="TinyKoe Settings, Provider tab: Gemini engine, API key, model and hotwords" width="1560" height="1160" loading="lazy">
       </div>
     </div>
   </section>
@@ -374,7 +381,7 @@
         <div class="tile reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14l-4-4 4-4"/><path d="M5 10h9a5 5 0 0 1 0 10h-2"/></svg></div><h3>Press Return for you</h3><p>Optional. Sends the message after pasting, handy in chat apps.</p></div>
         <div class="tile reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/></svg></div><h3>Mute while recording</h3><p>Optional. Silences system audio while you talk, then turns it back on.</p></div>
         <div class="tile reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg></div><h3>No config files</h3><p>Settings live in a native window. Your API keys live in the Keychain.</p></div>
-        <div class="tile reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg></div><h3>Menu bar only</h3><p>No Dock icon, and it can start at login. Switch engines from the menu bar.</p></div>
+        <div class="tile reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg></div><h3>Menu bar only</h3><p>No Dock icon, and it can start at login. Switch engines or microphones from the menu bar.</p></div>
         <div class="tile reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg></div><h3>Tidy mixed text</h3><p>A space between Chinese and English, the way it should be. Never two.</p></div>
       </div>
     </div>
@@ -407,11 +414,12 @@
         <p class="reveal">Anything else? <a href="https://github.com/missuo/tinykoe/issues">Open an issue on GitHub</a>.</p>
       </div>
       <div class="reveal">
-        <details open><summary>Is TinyKoe really free?</summary><p>Yes. The app is free, and so is the default Doubao IME engine. If you choose Doubao ASR or OpenAI, Volcengine or OpenAI bills you directly for your own key.</p></details>
+        <details open><summary>Is TinyKoe really free?</summary><p>Yes. The app is free, and so is the default Doubao IME engine. If you choose Doubao ASR, OpenAI or Gemini, that provider bills you directly for your own key.</p></details>
         <details><summary>Which Macs are supported?</summary><p>Macs with Apple silicon running macOS 14 Sonoma or later.</p></details>
         <details><summary>Why does it ask for Accessibility?</summary><p>To notice a single-modifier shortcut like Fn or Right ⌥, to paste with ⌘V, and to read the text around your cursor for context. Key combinations such as ⌥Space work even before you grant it.</p></details>
         <details><summary>Do I need an Agent Plan or Pay-as-you-go key?</summary><p>Either works. TinyKoe picks the right endpoint from the key itself: keys that start with <code>ark-</code> use the Agent Plan, any other key uses Pay-as-you-go.</p></details>
-        <details><summary>Which OpenAI model should I pick?</summary><p><code>gpt-live-transcribe</code> shows your words while you talk, like the Doubao engines. <code>gpt-transcribe</code> waits until you let go, then returns OpenAI's most accurate transcript a moment later, and costs less per minute. You can switch any time in Settings.</p></details>
+        <details><summary>Live or Accurate: which model should I pick?</summary><p>OpenAI and Gemini each offer two. The Live model (<code>gpt-live-transcribe</code>, <code>gemini-transcribe-live-1</code>) shows your words while you talk, like the Doubao engines. The other (<code>gpt-transcribe</code>, <code>gemini-transcribe-1</code>) waits until you let go, returns the transcript a moment later, and costs less per minute. You can switch any time in Settings.</p></details>
+        <details><summary>Can I use a different microphone?</summary><p>Yes. Pick it in Settings or from the Microphone menu in the menu bar. If you unplug it, TinyKoe uses the system default until it is back.</p></details>
         <details><summary>Does it keep my recordings?</summary><p>No. Audio is streamed to the engine and never saved. TinyKoe only counts how many sessions, characters and seconds you dictate each day.</p></details>
         <details><summary>How does it update?</summary><p>Through Sparkle. TinyKoe checks for new versions itself, and you can choose Check for Updates from the menu bar at any time.</p></details>
       </div>

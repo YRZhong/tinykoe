@@ -9,8 +9,8 @@ TinyKoe is a tiny voice-input app for macOS that lives in your menu bar. Press y
 ## Highlights
 
 - **Free out of the box.** The default engine, Doubao IME, needs no account and no API key.
-- **Bring your own key.** Use Doubao ASR or OpenAI's latest transcription models (`gpt-live-transcribe` and `gpt-transcribe`) with your own API key.
-- **Context-aware accuracy.** With your own key, TinyKoe sends the text around your cursor and your own hotwords along with the audio, so names and jargon come out right.
+- **Bring your own key.** Use Doubao ASR, or the latest transcription models from OpenAI or Google Gemini, with your own API key.
+- **Context-aware accuracy.** With your own key, TinyKoe sends your own hotwords along with the audio, plus the text around your cursor for Doubao ASR and OpenAI, so names and jargon come out right.
 - **Pastes where you are.** The transcript is pasted into the frontmost app and your clipboard is restored afterwards.
 - **Your shortcut, your way.** Use a single modifier like Fn or Right ⌥, or a combination like ⌥Space. Choose hold-to-talk, tap, or double-tap.
 - **Tiny and native.** Swift + AppKit, no SwiftUI, no Electron, about 5 MB. Settings live in `UserDefaults`, API keys in the Keychain; there are no config files.
@@ -36,6 +36,8 @@ TinyKoe is signed with a Developer ID and notarized by Apple, and it updates its
 2. Let go. TinyKoe finishes recognizing and pastes the text into the app you were typing in.
 
 While dictating, a small HUD at the bottom of the screen shows a live waveform and the words as they are recognized.
+
+TinyKoe records from the system's default input. To use a different microphone, pick it in **Settings → General → Microphone** or in the **Microphone** submenu in the menu bar. If that microphone is unplugged, the system default takes over until you plug it back in.
 
 | Mode | How it works |
 |---|---|
@@ -75,12 +77,23 @@ OpenAI's current transcription models, used with your own [OpenAI API key](https
 
 Both models are billed to your OpenAI account; see [OpenAI pricing](https://developers.openai.com/api/docs/pricing).
 
+### Gemini (your own key)
+
+Google's Gemini transcription models, used with your own [Gemini API key](https://aistudio.google.com/apikey). Paste the key into **Settings → Provider**, pick a model, and press **Test**.
+
+| Model | How it works |
+|---|---|
+| `gemini-transcribe-live-1` (default) | Live API. Text appears in the HUD while you speak, and the final text arrives about half a second after you let go. |
+| `gemini-transcribe-1` | Interactions API. The recording is uploaded when you let go and the result arrives a moment later. It costs about half as much per minute. |
+
+Both models are billed to your Google AI account, and the free tier works too; see [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing). Gemini takes your hotwords but not window context.
+
 ### Context and hotwords
 
-With Doubao ASR or OpenAI you also get:
+With your own key you also get:
 
-- **Window context.** The text before and after your cursor, your selection, the visible window text and the window title are sent with the audio. This is what fixes names and technical terms. OpenAI receives it as the transcription `prompt`.
-- **Hotwords.** Your own list of terms, one per line, sent as Doubao hotwords or OpenAI `keywords`. A counter shows how much of the ~100-token budget you are using.
+- **Window context** (Doubao ASR and OpenAI). The text before and after your cursor, your selection, the visible window text and the window title are sent with the audio. This is what fixes names and technical terms. OpenAI receives it as the transcription `prompt`.
+- **Hotwords** (Doubao ASR, OpenAI and Gemini). Your own list of terms, one per line, sent as Doubao hotwords, OpenAI `keywords` or Gemini custom vocabulary. A counter shows how much of the ~100-token budget you are using.
 - **Screenshot context** (Doubao ASR only; optional, off by default). Attaches a compressed screenshot of the active window. In our tests it had no visible effect on recognition, so leaving it off is fine.
 
 Nothing is read from a focused password field, ever.
@@ -108,7 +121,7 @@ Key combinations such as ⌥Space work even before Accessibility is granted.
 
 ## Privacy
 
-- Audio is sent to the engine you choose (Doubao IME, Doubao ASR or OpenAI) and nowhere else.
+- Audio is sent to the engine you choose (Doubao IME, Doubao ASR, OpenAI or Gemini) and nowhere else. Gemini requests ask Google not to store the interaction (`store: false`).
 - Window context is only sent with Doubao ASR or OpenAI, screenshots only with Doubao ASR, and only when you enable them.
 - Usage statistics are counts per day (sessions, characters, seconds) stored locally in `~/Library/Application Support/tinykoe/usage.json`. No transcript text is ever stored. You can clear the stats in **Settings → Usage**.
 - Your API keys stay in the macOS Keychain.
@@ -122,6 +135,33 @@ TinyKoe has one job: press a key, speak, and get your words where you are typing
 - **Requests that add complexity will usually be declined**, even good ideas. If you want a fuller toolbox (LLM rewriting, custom prompts, more providers), [Koe](https://github.com/missuo/koe) is the full-featured sibling.
 
 Bug reports and fixes that keep TinyKoe small are always welcome.
+
+## TinyKoeKit
+
+All speech recognition lives in **TinyKoeKit**, a Swift package at the root of this repo. It has no UI and no AppKit: the `ASRProvider` protocol, every engine above, and the Chinese/English spacing rule. Add it to your own project with Swift Package Manager:
+
+```swift
+.package(url: "https://github.com/missuo/tinykoe.git", branch: "main")
+```
+
+```swift
+import TinyKoeKit
+
+let provider = GeminiLiveProvider(apiKey: key)   // or DoubaoIMEProvider(), OpenAIRealtimeProvider(apiKey:), …
+provider.onEvent = { event in
+    switch event {
+    case .interim(let text), .definite(let text): print("…", text)
+    case .final(let text): print(CJKSpacing.apply(text))
+    case .error(let message): print("error:", message)
+    case .closed: break
+    }
+}
+try await provider.connect(context: CaptureContext(hotwords: ["TinyKoe"]))
+provider.sendAudio(pcm)        // Int16 mono PCM at provider.sampleRate
+provider.finishInput()         // then wait for .final, and call close()
+```
+
+Run its tests with `swift test`.
 
 ## Building from source
 
@@ -148,11 +188,19 @@ Releases are built by GitHub Actions: pushing a `vX.Y.Z` tag that matches `MARKE
 ## Project layout
 
 ```
-TinyKoe/
+Sources/TinyKoeKit/   The speech package
+├─ Doubao/            Doubao ASR (binary protocol)
+├─ DoubaoIME/         Doubao IME (protobuf + Opus)
+├─ OpenAI/            Realtime + Transcriptions
+├─ Gemini/            Live + Interactions
+├─ Text/              Chinese/English spacing
+└─ Support/           WAV, gzip, logging
+Tests/TinyKoeKitTests/
+
+TinyKoe/              The app
 ├─ App/        Entry point and app delegate
 ├─ Session/    One dictation, from key press to paste
-├─ Audio/      Recording, system mute, sound effects
-├─ ASR/        Doubao IME (protobuf + Opus), Doubao ASR (binary protocol), OpenAI (Realtime + Transcriptions)
+├─ Audio/      Recording, microphone list, system mute, sound effects
 ├─ Context/    Accessibility text capture and window screenshots
 ├─ Input/      Shortcuts and the hotkey monitor
 ├─ Output/     Paste and clipboard restore

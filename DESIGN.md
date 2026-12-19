@@ -7,6 +7,7 @@ TinyKoe is a minimal rewrite of [Koe](https://github.com/missuo/koe): hold a sho
 - UI language: English
 - Bundle ID: `sb.moe.tinykoe`, macOS 14+, Apple Silicon
 - Build: XcodeGen + Makefile; the update feed is `appcast.xml` on GitHub Releases
+- Speech recognition lives in **TinyKoeKit**, a Swift package at the repo root (`Package.swift`, `Sources/TinyKoeKit`, `Tests/TinyKoeKitTests`) that the app uses as a local package. It holds the `ASRProvider` protocol, every provider, their model and plan enums, the WAV and gzip helpers, and `CJKSpacing`, with no AppKit, Keychain or UI. The app keeps the engine list, settings, recorder, HUD and the display text for models. CI runs `swift test` before every release build
 - Release: bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml`, write `release-notes/<version>.md`, then push the tag `v<version>`. CI signs, notarizes, and publishes the ZIP, DMG and appcast; it fails early if the notes file is missing. The notes are embedded in the appcast as `<description sparkle:format="markdown">`, rendered natively in Sparkle's update window by `ReleaseNotesRenderer` (headings, lists with hanging indents, inline code, links; follows light and dark mode), and used as the GitHub release body.
 
 ## 1. Recognition engines
@@ -17,6 +18,8 @@ TinyKoe is a minimal rewrite of [Koe](https://github.com/missuo/koe): hold a sho
 | **Doubao ASR** (Pay-as-you-go and Agent Plan) | `X-Api-Key` | Volcengine binary protocol, gzip, PCM 200 ms per packet | Supported |
 | **OpenAI** `gpt-live-transcribe` (default) | `Authorization: Bearer` | Realtime API transcription session, JSON over WebSocket, 24 kHz PCM 100 ms per event | Text context + keywords |
 | **OpenAI** `gpt-transcribe` | `Authorization: Bearer` | `POST /v1/audio/transcriptions`, one 16 kHz WAV uploaded on release | Text context + keywords |
+| **Gemini** `gemini-transcribe-live-1` (default) | `x-goog-api-key` | Live API (`BidiGenerateContent`), JSON over WebSocket, 16 kHz PCM 100 ms per message | Custom vocabulary |
+| **Gemini** `gemini-transcribe-1` | `x-goog-api-key` | `POST /v1beta/interactions`, one 16 kHz WAV inline on release | Custom vocabulary |
 
 ### 1.1 Doubao ASR
 
@@ -52,7 +55,27 @@ One API key (Keychain account `openai`) and a model picker on the Provider tab. 
 - HTTP errors are mapped like Doubao's: 401 → invalid key, 403 → no access to the model, 429 → rate limited or quota exhausted, otherwise the API's own `error.message`.
 - **Test** runs the selected model end to end with 200 ms of silence.
 
-### 1.3 Context and hotwords (Doubao ASR and OpenAI)
+### 1.3 Gemini
+
+One API key (Keychain account `gemini`) and a model picker on the Provider tab. Both models are the stable ones released in December 2026; the `gemini-3.5-transcribe` generation they replace is not offered.
+
+- **`gemini-transcribe-live-1`** (default, live text in the HUD):
+  - `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent` with the key in the `x-goog-api-key` header. The first message is a `setup` with `model: "models/gemini-transcribe-live-1"`, `responseModalities: ["TEXT"]`, `inputAudioTranscription` (`languageCodes: []` for auto-detect, `customVocabulary`), and `automaticActivityDetection.disabled: true`. Audio is only sent after `setupComplete`.
+  - Manual activity detection makes the whole dictation one turn: `activityStart` after setup, audio as `realtimeInput.audio` (`audio/pcm;rate=16000`, base64, 100 ms each), `activityEnd` on release. Pauses never split it (verified with 28 s of speech and silence).
+  - `serverContent.interimInputTranscription.text` holds the whole activity so far and drives the HUD. On release the server sends `inputTranscription.text` (the final text), then `generationComplete`, then `voiceActivity: ACTIVITY_END`, about 0.4 s after release. `generationComplete` sends the final result.
+  - With no speech there is no transcript and no `generationComplete`, only `ACTIVITY_END`; 0.5 s after it the result is empty (or the last interim text, if any).
+  - A bad key closes the socket with code 1007 and reason `API key not valid…`, shown as `Invalid API key`.
+- **`gemini-transcribe-1`** (no live text, about half the price):
+  - Audio is kept in memory and sent on release as one inline 16 kHz WAV: `{"model", "store": false, "input": [{"type": "audio", "data", "mime_type": "audio/wav"}], "generation_config": {"transcription_config": {"language_codes": [], "custom_vocabulary"}}}`. `store: false` keeps the interaction off Google's side.
+  - The transcript is the text parts of the `model_output` steps. A clip with no speech completes with no steps, which is an empty result; any valid WAV is accepted, however short.
+  - `generateContent` also transcribes with this model but rejects a vocabulary, so the Interactions API is used.
+  - Inline audio of 26 MB (about 14 minutes) was accepted in testing; TinyKoe caps it at 25 MB. Server time was about 0.1 s per second of audio, so the finish timeout is `min(180, 10 + 0.3 × seconds)`. A `GET` of the model warms the TLS connection when recording starts.
+- Google answers a bad key with HTTP 400 and reason `API_KEY_INVALID`, wrapped in a JSON array; that becomes `Invalid API key (HTTP 400)`. 403 and 429 are mapped like the other engines.
+- Gemini has no free-text prompt, so it gets hotwords (at most 1,000) but no window context; the context switch is hidden for it.
+
+### 1.4 Context and hotwords (Doubao ASR, OpenAI and Gemini)
+
+Gemini gets only the hotwords, as `customVocabulary` (Live) or `custom_vocabulary` (Interactions).
 
 OpenAI gets the same inputs in its own shape: the window texts, oldest first so the text before the cursor comes last, joined into `prompt`; hotwords as `keywords` (with `<`, `>`, CR and LF removed, since any of them makes the API reject the whole request). Screenshots are Doubao-only, so the switch is hidden for OpenAI.
 
@@ -152,7 +175,7 @@ Misfire ──── recording phase only: silently discard
 
 - **Threading**: session state is only read and written on the main thread. Audio format conversion happens on the audio thread, and converted chunks are handed back to the main thread in capture order; provider events are also handled on the main thread.
 - **Keep results on error**: if recognition fails or the server disconnects early, any text already recognized is still pasted or copied, and the HUD shows an orange `Pasted partial result` / `Copied partial result`. An error is reported only when there is no text at all.
-- **Timeout**: with no final result in time after release (6 s, 8 s for OpenAI Realtime, longer for `gpt-transcribe` uploads), the last interim result is used; with no interim result either, `No response from server` is shown.
+- **Timeout**: with no final result in time after release (6 s, 8 s for OpenAI Realtime and Gemini Live, longer for `gpt-transcribe` and `gemini-transcribe-1` uploads), the last interim result is used; with no interim result either, `No response from server` is shown.
 - Optional: mute system output while recording (`Mute audio while recording`), and play sounds on start / completion / error (`Sound effects`).
 
 ## 5. UI
@@ -160,16 +183,18 @@ Misfire ──── recording phase only: silently discard
 - **Menu bar**: SF Symbol `waveform`, red while recording, translucent while recognizing. Menu items:
   - `Start Dictation` / `Stop Dictation`
   - Current shortcut and trigger mode, today's character count and streak (read-only)
-  - `Engine` submenu: Doubao IME (Free) / Doubao ASR / OpenAI
+  - `Engine` submenu: Doubao IME (Free) / Doubao ASR / OpenAI / Gemini
+  - `Microphone` submenu: System Default plus every input device, rebuilt each time it opens
   - `Usage & Activity…`, `Settings…`, `Check for Updates…`, `About TinyKoe`, `Quit TinyKoe`
 - **HUD**: a non-activating `NSPanel` centered at the bottom of the screen.
   - While recording: a level waveform in the middle, live text that grows upward (fading out at the top when long, showing only the tail), plus cancel and done buttons.
   - Status pill: Finishing… / ✓ Pasted / Copied / partial result (orange) / error (red). If nothing has been recognized yet at release (always the case with `gpt-transcribe`, which has no live text), the HUD shrinks to a pulsing `Transcribing…` pill instead of opening an empty text area.
-- **Settings window**: four tabs; changes apply immediately. The API key is written to the Keychain 0.6 s after typing stops or when the field loses focus, not on every keystroke. Doubao ASR and OpenAI share the key field, but each engine has its own key; an edit is always saved to the engine whose key the field was showing, even if the engine is switched from the menu bar meanwhile.
+- **Microphone**: the system default input unless the user picks a device. The choice is stored as the Core Audio device UID plus its name (`microphoneUID`, `microphoneName`). At recording start the UID is looked up among connected devices and set on the engine's input unit (`kAudioOutputUnitProperty_CurrentDevice`) before its format is read. A picked device that is not connected stays listed as `<name> (not connected)` while the system default records. If setting the device fails anyway (unplugged a moment ago), that engine is left silent by the failed call, so a fresh `AVAudioEngine` records from the default instead. Hidden devices (apps' private aggregates) are not listed. Device list changes are observed with Core Audio property listeners.
+- **Settings window**: four tabs; changes apply immediately. The API key is written to the Keychain 0.6 s after typing stops or when the field loses focus, not on every keystroke. Doubao ASR, OpenAI and Gemini share the key field, but each engine has its own key; an edit is always saved to the engine whose key the field was showing, even if the engine is switched from the menu bar meanwhile.
   - No input is focused when the window opens or a tab is switched; clicking empty space ends editing.
   - The app has a hidden main menu (Edit / Window) so ⌘C ⌘V ⌘A ⌘Z and ⌘W work in text fields.
-  - **General**: Shortcut, Trigger Mode; Sound effects, Mute audio while recording, Press Return after paste, Launch at login; permission status (Microphone / Accessibility / Screen Recording), refreshed when the app becomes active again
-  - **Provider**: Engine; API Key (with show/hide and Test); Model (OpenAI only); Send window context, Include screenshot (Doubao ASR only), Hotwords
+  - **General**: Shortcut, Trigger Mode, Microphone; Sound effects, Mute audio while recording, Press Return after paste, Launch at login; permission status (Microphone / Accessibility / Screen Recording), refreshed when the app becomes active again
+  - **Provider**: Engine; API Key (with show/hide and Test); Model (OpenAI and Gemini); Send window context (Doubao ASR and OpenAI), Include screenshot (Doubao ASR only), Hotwords
   - **Usage**: overview numbers + heatmap
   - **About**: version, check for updates, GitHub
 
@@ -183,21 +208,28 @@ Misfire ──── recording phase only: silently discard
 ## 7. Code layout
 
 ```
+Package.swift
+Sources/TinyKoeKit/
+├─ ASRProvider.swift
+├─ DoubaoIME/  DoubaoIMEProvider.swift, Protobuf.swift, DeviceRegistry.swift, OpusEncoder.swift
+├─ Doubao/     DoubaoProvider.swift, BinaryFrame.swift, DoubaoPlan.swift
+├─ OpenAI/     OpenAIRealtimeProvider.swift, OpenAITranscribeProvider.swift, OpenAIShared.swift, OpenAIModel.swift
+├─ Gemini/     GeminiLiveProvider.swift, GeminiTranscribeProvider.swift, GeminiShared.swift, GeminiModel.swift
+├─ Text/       CJKSpacing.swift
+└─ Support/    WAV.swift, Gzip.swift, Log.swift
+Tests/TinyKoeKitTests/  CJKSpacingTests.swift, ProviderTests.swift
+
 TinyKoe/
 ├─ App/        main.swift, AppDelegate.swift
 ├─ Session/    SessionController.swift
-├─ Audio/      Recorder.swift, SystemMuter.swift, SoundEffects.swift
-├─ ASR/        ASRProvider.swift, Gzip.swift
-│  ├─ DoubaoIME/  DoubaoIMEProvider.swift, Protobuf.swift, DeviceRegistry.swift, OpusEncoder.swift
-│  ├─ Doubao/     DoubaoProvider.swift, BinaryFrame.swift
-│  └─ OpenAI/     OpenAIRealtimeProvider.swift, OpenAITranscribeProvider.swift, OpenAIShared.swift
+├─ Audio/      Recorder.swift, AudioDevices.swift, SystemMuter.swift, SoundEffects.swift
 ├─ Context/    ContextCapture.swift, WindowScreenshot.swift
 ├─ Input/      Shortcut.swift, HotkeyMonitor.swift
-├─ Output/     Paster.swift, CJKSpacing.swift
+├─ Output/     Paster.swift
 ├─ Usage/      UsageStore.swift
 ├─ UI/         StatusItemController.swift, HeatmapView.swift, HUDPanel.swift,
 │              SettingsWindowController.swift, ShortcutField.swift,
-│              ReleaseNotesRenderer.swift
+│              MicrophoneMenu.swift, ReleaseNotesRenderer.swift
 └─ Support/    Settings.swift, Keychain.swift, Permissions.swift, Log.swift,
                Updater.swift, TokenEstimate.swift
 ```
@@ -210,7 +242,7 @@ TinyKoe/
 | Opus | `AVAudioConverter` → `kAudioFormatOpus` (built into the system) |
 | gzip | System zlib (`import zlib`) |
 | Protobuf | Hand-written encoder/decoder |
-| Recording | `AVAudioEngine` input tap → Int16 mono at the provider's rate (16 kHz, 24 kHz for OpenAI Realtime) |
+| Recording | `AVAudioEngine` input tap → Int16 mono at the provider's rate (16 kHz, 24 kHz for OpenAI Realtime); device picked via `kAudioOutputUnitProperty_CurrentDevice` |
 | Launch at login | `SMAppService.mainApp` |
 | Screenshot | ScreenCaptureKit `SCScreenshotManager` |
 | Auto-update | Sparkle 2 (EdDSA-signed, checks once a day) |
