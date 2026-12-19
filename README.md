@@ -9,10 +9,11 @@ TinyKoe is a tiny voice-input app for macOS that lives in your menu bar. Press y
 ## Highlights
 
 - **Free out of the box.** The default engine, Doubao IME, needs no account and no API key.
-- **Context-aware accuracy.** With a Doubao ASR key, TinyKoe sends the text around your cursor and your own hotwords along with the audio, so names and jargon come out right.
+- **Bring your own key.** Use Doubao ASR or OpenAI's latest transcription models (`gpt-live-transcribe` and `gpt-transcribe`) with your own API key.
+- **Context-aware accuracy.** With your own key, TinyKoe sends the text around your cursor and your own hotwords along with the audio, so names and jargon come out right.
 - **Pastes where you are.** The transcript is pasted into the frontmost app and your clipboard is restored afterwards.
 - **Your shortcut, your way.** Use a single modifier like Fn or Right ⌥, or a combination like ⌥Space. Choose hold-to-talk, tap, or double-tap.
-- **Tiny and native.** Swift + AppKit, no SwiftUI, no Electron, about 5 MB. Settings live in `UserDefaults`, the API key in the Keychain; there are no config files.
+- **Tiny and native.** Swift + AppKit, no SwiftUI, no Electron, about 5 MB. Settings live in `UserDefaults`, API keys in the Keychain; there are no config files.
 - **See your streak.** A GitHub-style heatmap shows how much you dictate each day.
 
 ## Requirements
@@ -63,15 +64,30 @@ Both billing plans work, and TinyKoe picks the right endpoint from the key itsel
 | Starts with `ark-` | Agent Plan |
 | Anything else | Pay-as-you-go |
 
-With Doubao ASR you also get:
+### OpenAI (your own key)
 
-- **Window context.** The text before and after your cursor, your selection, the visible window text and the window title are sent with the audio. This is what fixes names and technical terms.
-- **Hotwords.** Your own list of terms, one per line. A counter shows how much of the ~100-token budget you are using.
-- **Screenshot context** (optional, off by default). Attaches a compressed screenshot of the active window. In our tests it had no visible effect on recognition, so leaving it off is fine.
+OpenAI's current transcription models, used with your own [OpenAI API key](https://platform.openai.com/api-keys). Paste the key into **Settings → Provider**, pick a model, and press **Test**.
+
+| Model | How it works |
+|---|---|
+| `gpt-live-transcribe` (default) | Realtime API. Text appears in the HUD while you speak, like the Doubao engines. |
+| `gpt-transcribe` | Transcriptions API. The recording is uploaded when you let go and the result arrives a moment later. OpenAI recommends it for the best accuracy, and it costs less per minute. |
+
+Both models are billed to your OpenAI account; see [OpenAI pricing](https://developers.openai.com/api/docs/pricing).
+
+### Context and hotwords
+
+With Doubao ASR or OpenAI you also get:
+
+- **Window context.** The text before and after your cursor, your selection, the visible window text and the window title are sent with the audio. This is what fixes names and technical terms. OpenAI receives it as the transcription `prompt`.
+- **Hotwords.** Your own list of terms, one per line, sent as Doubao hotwords or OpenAI `keywords`. A counter shows how much of the ~100-token budget you are using.
+- **Screenshot context** (Doubao ASR only; optional, off by default). Attaches a compressed screenshot of the active window. In our tests it had no visible effect on recognition, so leaving it off is fine.
 
 Nothing is read from a focused password field, ever.
 
 ## Output: paste and restore
+
+Before pasting, TinyKoe puts a space where Chinese or Japanese text meets English words or numbers (`在GitHub上` → `在 GitHub 上`), whichever engine you use. It never adds a second space, never pads punctuation, and can be turned off with **Space between Chinese and English** in **Settings → General**.
 
 1. TinyKoe saves your current clipboard.
 2. It puts the transcript on the clipboard, marked as transient so clipboard managers skip it, and presses ⌘V for you.
@@ -92,10 +108,10 @@ Key combinations such as ⌥Space work even before Accessibility is granted.
 
 ## Privacy
 
-- Audio is streamed to the engine you choose (Doubao IME or Doubao ASR) and nowhere else.
-- Window context and screenshots are only sent with Doubao ASR, and only when you enable them.
+- Audio is sent to the engine you choose (Doubao IME, Doubao ASR or OpenAI) and nowhere else.
+- Window context is only sent with Doubao ASR or OpenAI, screenshots only with Doubao ASR, and only when you enable them.
 - Usage statistics are counts per day (sessions, characters, seconds) stored locally in `~/Library/Application Support/tinykoe/usage.json`. No transcript text is ever stored. You can clear the stats in **Settings → Usage**.
-- Your API key stays in the macOS Keychain.
+- Your API keys stay in the macOS Keychain.
 
 ## Building from source
 
@@ -126,7 +142,7 @@ TinyKoe/
 ├─ App/        Entry point and app delegate
 ├─ Session/    One dictation, from key press to paste
 ├─ Audio/      Recording, system mute, sound effects
-├─ ASR/        Doubao IME (protobuf + Opus) and Doubao ASR (binary protocol)
+├─ ASR/        Doubao IME (protobuf + Opus), Doubao ASR (binary protocol), OpenAI (Realtime + Transcriptions)
 ├─ Context/    Accessibility text capture and window screenshots
 ├─ Input/      Shortcuts and the hotkey monitor
 ├─ Output/     Paste and clipboard restore

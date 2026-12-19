@@ -10,6 +10,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let engineMenu = NSMenu()
     private let imeEngineItem = NSMenuItem()
     private let asrEngineItem = NSMenuItem()
+    private let openAIEngineItem = NSMenuItem()
 
     private var currentState: SessionController.State = .idle
 
@@ -63,8 +64,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         asrEngineItem.target = self
         asrEngineItem.action = #selector(selectDoubaoASR)
 
+        openAIEngineItem.title = "OpenAI"
+        openAIEngineItem.target = self
+        openAIEngineItem.action = #selector(selectOpenAI)
+
         engineMenu.addItem(imeEngineItem)
         engineMenu.addItem(asrEngineItem)
+        engineMenu.addItem(openAIEngineItem)
         engineRoot.submenu = engineMenu
         menu.addItem(engineRoot)
 
@@ -146,6 +152,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
         imeEngineItem.state = settings.engine == .doubaoIME ? .on : .off
         asrEngineItem.state = settings.engine == .doubaoASR ? .on : .off
+        openAIEngineItem.state = settings.engine == .openAI ? .on : .off
     }
 
     @objc private func toggleDictation() {
@@ -158,6 +165,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     @objc private func selectDoubaoASR() {
         Settings.shared.engine = .doubaoASR
+    }
+
+    @objc private func selectOpenAI() {
+        Settings.shared.engine = .openAI
     }
 
     @objc private func showConfigWindow() {

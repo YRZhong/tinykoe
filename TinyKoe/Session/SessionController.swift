@@ -37,8 +37,6 @@ final class SessionController {
     private var finishTimer: Timer?
     private var activeSessionID = UUID()
 
-    private static let finishTimeout: TimeInterval = 6.0
-
     init(hud: HUDPanel, hotkeyMonitor: HotkeyMonitor) {
         self.hud = hud
         self.hotkeyMonitor = hotkeyMonitor
@@ -88,7 +86,7 @@ final class SessionController {
 
         let settings = Settings.shared
         let engine = settings.engine
-        if engine == .doubaoASR && settings.apiKey.isEmpty {
+        if engine.needsAPIKey && settings.apiKey(for: engine).isEmpty {
             SoundEffects.shared.playError()
             hud.showError("API key missing")
             return
@@ -123,15 +121,6 @@ final class SessionController {
             }
         }
 
-        // Start recording immediately so audio buffers while connecting & capturing context.
-        do {
-            try recorder.start()
-        } catch {
-            Log.audio.error("Recorder failed to start: \(error.localizedDescription)")
-            abortSession(showError: error.localizedDescription)
-            return
-        }
-
         let newProvider = makeProvider(settings: settings)
         provider = newProvider
         newProvider.onEvent = { [weak self] event in
@@ -140,9 +129,18 @@ final class SessionController {
             }
         }
 
-        let includeContext = engine == .doubaoASR && settings.sendWindowContext
-        let includeScreenshot = includeContext && settings.includeScreenshot
-        let hotwords = engine == .doubaoASR ? settings.hotwords : []
+        // Start recording immediately so audio buffers while connecting & capturing context.
+        do {
+            try recorder.start(sampleRate: newProvider.sampleRate)
+        } catch {
+            Log.audio.error("Recorder failed to start: \(error.localizedDescription)")
+            abortSession(showError: error.localizedDescription)
+            return
+        }
+
+        let includeContext = engine.supportsContext && settings.sendWindowContext
+        let includeScreenshot = includeContext && engine.supportsScreenshot && settings.includeScreenshot
+        let hotwords = engine.supportsContext ? settings.hotwords : []
 
         Task { @MainActor [weak self] in
             let context = await ContextCapture.capture(
@@ -197,8 +195,10 @@ final class SessionController {
             }
         }
 
+        let audioSeconds = sessionStartTime.map { Date().timeIntervalSince($0) } ?? 0
+        let timeout = provider?.finishTimeout(audioSeconds: audioSeconds) ?? 6
         finishTimer?.invalidate()
-        finishTimer = Timer.scheduledTimer(withTimeInterval: Self.finishTimeout, repeats: false) { [weak self] _ in
+        finishTimer = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
             guard let self, self.activeSessionID == sessionID, self.state == .finishing else { return }
             Log.asr.warning("Finish timed out; using latest interim text")
             if self.latestText.isEmpty {
@@ -251,14 +251,14 @@ final class SessionController {
         case .interim(let text), .definite(let text):
             latestText = text
             if state == .listening {
-                hud.updateText(text)
+                hud.updateText(Self.format(text))
             }
         case .final(let text):
             if !text.isEmpty { latestText = text }
             if state == .finishing {
                 completeSession(text: latestText)
             } else {
-                hud.updateText(latestText)
+                hud.updateText(Self.format(latestText))
             }
         case .closed:
             if state == .finishing {
@@ -289,7 +289,7 @@ final class SessionController {
 
         let duration = sessionStartTime.map { Date().timeIntervalSince($0) } ?? 0
         let targetPID = frontmostPID
-        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = Self.format(text).trimmingCharacters(in: .whitespacesAndNewlines)
 
         cleanup()
 
@@ -344,12 +344,22 @@ final class SessionController {
         state = .idle
     }
 
+    /// Output formatting applied to every engine's text.
+    private static func format(_ text: String) -> String {
+        Settings.shared.spaceBetweenCJKAndLatin ? CJKSpacing.apply(text) : text
+    }
+
     private func makeProvider(settings: Settings) -> ASRProvider {
         switch settings.engine {
         case .doubaoIME:
             return DoubaoIMEProvider()
         case .doubaoASR:
             return DoubaoProvider(apiKey: settings.apiKey)
+        case .openAI:
+            switch settings.openAIModel {
+            case .live: return OpenAIRealtimeProvider(apiKey: settings.openAIKey)
+            case .transcribe: return OpenAITranscribeProvider(apiKey: settings.openAIKey)
+            }
         }
     }
 }

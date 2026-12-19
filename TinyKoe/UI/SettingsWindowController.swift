@@ -42,6 +42,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     private let shortcutField = ShortcutField(shortcut: Settings.shared.shortcut)
     private let triggerPopUp = NSPopUpButton()
     private let pressReturnSwitch = NSSwitch()
+    private let cjkSpacingSwitch = NSSwitch()
     private let muteWhileRecordingSwitch = NSSwitch()
     private let soundEffectsSwitch = NSSwitch()
     private let launchAtLoginSwitch = NSSwitch()
@@ -60,6 +61,22 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     private let engineSwitch = NSSegmentedControl()
     private let imeNoteCard = CardView()
     private let doubaoStack = NSStackView()
+
+    private let keySectionHeader = NSTextField(labelWithString: "")
+    private let keySubtitleLabel = NSTextField(labelWithString: "")
+    private let modelPopUp = NSPopUpButton()
+    private let modelSubtitleLabel = NSTextField(labelWithString: "")
+    private let modelHairline = HairlineView()
+    private var modelRow: NSView!
+    private let screenshotHairline = HairlineView()
+    private var screenshotRow: NSView!
+    /// The engine whose key the key field holds. Edits are saved to this
+    /// engine's key even if the engine changes elsewhere (e.g. the menu).
+    private var keyEngine: Engine = .doubaoASR
+    /// The engine the Provider tab is laid out for.
+    private var displayedEngine: Engine?
+    /// The key field has edits not yet written to the Keychain.
+    private var apiKeyDirty = false
 
     private let keyBox = InputBoxView()
     private let hotwordsBox = InputBoxView()
@@ -119,6 +136,13 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
             name: UsageStore.didChange,
             object: nil
         )
+        // The engine can also be switched from the menu bar.
+        NotificationCenter.default.addObserver(
+            forName: Settings.didChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self, self.displayedEngine != self.settings.engine else { return }
+            self.updateEngineVisibility()
+        }
         // Coming back from System Settings: show the new permission state.
         NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
@@ -292,6 +316,9 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         pressReturnSwitch.controlSize = .small
         pressReturnSwitch.target = self
         pressReturnSwitch.action = #selector(pressReturnToggled)
+        cjkSpacingSwitch.controlSize = .small
+        cjkSpacingSwitch.target = self
+        cjkSpacingSwitch.action = #selector(cjkSpacingToggled)
         muteWhileRecordingSwitch.controlSize = .small
         muteWhileRecordingSwitch.target = self
         muteWhileRecordingSwitch.action = #selector(muteWhileRecordingToggled)
@@ -309,6 +336,8 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
             makeSettingRow(title: "Mute audio while recording", subtitle: "Temporarily mute system sound during dictation", control: muteWhileRecordingSwitch),
             HairlineView(),
             makeSettingRow(title: "Press Return after paste", subtitle: "Automatically submit after inserting text", control: pressReturnSwitch),
+            HairlineView(),
+            makeSettingRow(title: "Space between Chinese and English", subtitle: "Adds a space where CJK text meets English words or numbers", control: cjkSpacingSwitch),
             HairlineView(),
             makeSettingRow(title: "Launch at login", subtitle: "Start TinyKoe automatically when you log in", control: launchAtLoginSwitch),
         ]), in: behaviorCard)
@@ -362,20 +391,21 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     private func buildProviderTab() -> NSView {
         let root = NSView()
 
-        engineSwitch.segmentCount = 2
+        engineSwitch.segmentCount = Engine.allCases.count
         engineSwitch.segmentStyle = .rounded
         engineSwitch.trackingMode = .selectOne
-        engineSwitch.setLabel("Doubao IME (Free)", forSegment: 0)
-        engineSwitch.setLabel("Doubao ASR", forSegment: 1)
-        engineSwitch.setWidth(148, forSegment: 0)
-        engineSwitch.setWidth(120, forSegment: 1)
+        let segmentWidths: [Engine: CGFloat] = [.doubaoIME: 140, .doubaoASR: 104, .openAI: 84]
+        for (index, engine) in Engine.allCases.enumerated() {
+            engineSwitch.setLabel(engine.title, forSegment: index)
+            engineSwitch.setWidth(segmentWidths[engine] ?? 100, forSegment: index)
+        }
         engineSwitch.target = self
         engineSwitch.action = #selector(engineChanged)
 
         let engineCard = CardView()
         embed(makeSettingRow(
             title: "Speech Engine",
-            subtitle: "Choose between built-in free IME or your Doubao ASR key",
+            subtitle: "The free built-in IME, or your own Doubao or OpenAI key",
             control: engineSwitch
         ), in: engineCard)
 
@@ -472,9 +502,22 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         testStatusSpacer.heightAnchor.constraint(equalTo: testStatusLabel.heightAnchor).isActive = true
         testStatusSpacer.widthAnchor.constraint(equalToConstant: 1).isActive = true
 
+        for model in OpenAIModel.allCases {
+            modelPopUp.addItem(withTitle: model.title)
+        }
+        modelPopUp.target = self
+        modelPopUp.action = #selector(modelChanged)
+        modelRow = makeSettingRow(title: "Model", subtitle: "", control: modelPopUp, subtitleLabel: modelSubtitleLabel)
+
+        keySectionHeader.translatesAutoresizingMaskIntoConstraints = false
+        keySectionHeader.font = .systemFont(ofSize: 13, weight: .semibold)
+        keySectionHeader.textColor = Self.sectionHeaderColor
+
         let asrCard = CardView()
         embed(makeCardList([
-            makeSettingRow(title: "API Key", subtitle: "Supports both Pay-as-you-go and Agent Plan keys", control: keyRightCol),
+            makeSettingRow(title: "API Key", subtitle: "", control: keyRightCol, subtitleLabel: keySubtitleLabel),
+            modelHairline,
+            modelRow,
         ]), in: asrCard)
 
         // Context & Hotwords card
@@ -530,11 +573,13 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         hotwordSection.spacing = 8
         hotwordsBox.widthAnchor.constraint(equalTo: hotwordSection.widthAnchor).isActive = true
 
+        screenshotRow = makeSettingRow(title: "Include screenshot", subtitle: "Attaches compressed active window JPEG", control: screenshotSwitch)
+
         let ctxCard = CardView()
         embed(makeCardList([
             makeSettingRow(title: "Send window context", subtitle: "Reads surrounding text via Accessibility", control: sendContextSwitch),
-            HairlineView(),
-            makeSettingRow(title: "Include screenshot", subtitle: "Attaches compressed active window JPEG", control: screenshotSwitch),
+            screenshotHairline,
+            screenshotRow,
             HairlineView(),
             hotwordSection,
         ]), in: ctxCard)
@@ -543,7 +588,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         doubaoStack.orientation = .vertical
         doubaoStack.alignment = .leading
         doubaoStack.spacing = 8
-        doubaoStack.addArrangedSubview(makeSectionHeader("Doubao ASR"))
+        doubaoStack.addArrangedSubview(keySectionHeader)
         doubaoStack.addArrangedSubview(asrCard)
         doubaoStack.addArrangedSubview(spacer(8))
         doubaoStack.addArrangedSubview(makeSectionHeader("Context & Hotwords"))
@@ -846,7 +891,13 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         return stack
     }
 
-    private func makeSettingRow(title: String, subtitle: String, control: NSView) -> NSView {
+    /// Pass `subtitleLabel` to keep a reference to a subtitle that changes.
+    private func makeSettingRow(
+        title: String,
+        subtitle: String,
+        control: NSView,
+        subtitleLabel: NSTextField? = nil
+    ) -> NSView {
         let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
 
@@ -854,7 +905,8 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         titleLbl.font = .systemFont(ofSize: 13.5, weight: .medium)
         titleLbl.textColor = Self.titleColor
 
-        let subLbl = NSTextField(labelWithString: subtitle)
+        let subLbl = subtitleLabel ?? NSTextField(labelWithString: "")
+        subLbl.stringValue = subtitle
         subLbl.font = .systemFont(ofSize: 11.5, weight: .regular)
         subLbl.textColor = Self.subtitleColor
 
@@ -934,10 +986,12 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     // MARK: - State Sync
 
     private func syncFromSettings() {
-        engineSwitch.selectedSegment = settings.engine == .doubaoIME ? 0 : 1
-        let key = settings.apiKey
-        secureKeyField.stringValue = key
-        plainKeyField.stringValue = key
+        saveAPIKeyNow()
+        loadKeyField(for: settings.engine.needsAPIKey ? settings.engine : keyEngine)
+        if let idx = OpenAIModel.allCases.firstIndex(of: settings.openAIModel) {
+            modelPopUp.selectItem(at: idx)
+        }
+        modelSubtitleLabel.stringValue = settings.openAIModel.summary
         hotwordsTextView.string = settings.hotwordsText
         updateHotwordUsage()
         sendContextSwitch.state = settings.sendWindowContext ? .on : .off
@@ -948,6 +1002,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
             triggerPopUp.selectItem(at: idx)
         }
         pressReturnSwitch.state = settings.pressReturnAfterPaste ? .on : .off
+        cjkSpacingSwitch.state = settings.spaceBetweenCJKAndLatin ? .on : .off
         muteWhileRecordingSwitch.state = settings.muteAudioWhileRecording ? .on : .off
         soundEffectsSwitch.state = settings.playSoundEffects ? .on : .off
         launchAtLoginSwitch.state = SMAppService.mainApp.status == .enabled ? .on : .off
@@ -955,11 +1010,42 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     }
 
     func updateEngineVisibility() {
-        engineSwitch.selectedSegment = settings.engine == .doubaoIME ? 0 : 1
-        let isDoubaoASR = settings.engine == .doubaoASR
-        imeNoteCard.isHidden = isDoubaoASR
-        doubaoStack.isHidden = !isDoubaoASR
+        let engine = settings.engine
+        displayedEngine = engine
+        engineSwitch.selectedSegment = Engine.allCases.firstIndex(of: engine) ?? 0
+        imeNoteCard.isHidden = engine.needsAPIKey
+        doubaoStack.isHidden = !engine.needsAPIKey
+        if engine.needsAPIKey {
+            loadKeyField(for: engine)
+        }
+
+        let isOpenAI = engine == .openAI
+        keySectionHeader.stringValue = engine.title
+        keySubtitleLabel.stringValue = isOpenAI
+            ? "Create one at platform.openai.com/api-keys"
+            : "Supports both Pay-as-you-go and Agent Plan keys"
+        let placeholder = isOpenAI ? "Paste OpenAI API key" : "Paste X-Api-Key"
+        secureKeyField.placeholderString = placeholder
+        plainKeyField.placeholderString = placeholder
+        modelRow.isHidden = !isOpenAI
+        modelHairline.isHidden = !isOpenAI
+        screenshotRow.isHidden = !engine.supportsScreenshot
+        screenshotHairline.isHidden = !engine.supportsScreenshot
         setTestStatus("")
+    }
+
+    /// Shows `engine`'s key in the key field, first saving any edit to the
+    /// key that was there.
+    private func loadKeyField(for engine: Engine) {
+        guard engine.needsAPIKey else { return }
+        if keyEngine != engine {
+            saveAPIKeyNow()
+            keyEngine = engine
+        }
+        guard !apiKeyDirty else { return }
+        let key = settings.apiKey(for: engine)
+        secureKeyField.stringValue = key
+        plainKeyField.stringValue = key
     }
 
     private func refreshPermissions() {
@@ -1018,8 +1104,18 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     }
 
     @objc private func engineChanged() {
-        settings.engine = engineSwitch.selectedSegment == 0 ? .doubaoIME : .doubaoASR
+        let index = engineSwitch.selectedSegment
+        guard Engine.allCases.indices.contains(index) else { return }
+        settings.engine = Engine.allCases[index]
         updateEngineVisibility()
+    }
+
+    @objc private func modelChanged() {
+        let index = modelPopUp.indexOfSelectedItem
+        guard OpenAIModel.allCases.indices.contains(index) else { return }
+        settings.openAIModel = OpenAIModel.allCases[index]
+        modelSubtitleLabel.stringValue = settings.openAIModel.summary
+        setTestStatus("")
     }
 
     @objc private func toggleAPIKeyVisibility() {
@@ -1051,9 +1147,11 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     func controlTextDidChange(_ obj: Notification) {
         if let field = obj.object as? NSSecureTextField, field === secureKeyField {
             plainKeyField.stringValue = field.stringValue
+            apiKeyDirty = true
             scheduleAPIKeySave()
         } else if let field = obj.object as? NSTextField, field === plainKeyField {
             secureKeyField.stringValue = field.stringValue
+            apiKeyDirty = true
             scheduleAPIKeySave()
         }
     }
@@ -1097,7 +1195,9 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     private func saveAPIKeyNow() {
         apiKeySaveTimer?.invalidate()
         apiKeySaveTimer = nil
-        settings.setAPIKey(currentAPIKeyText())
+        guard apiKeyDirty else { return }
+        apiKeyDirty = false
+        settings.setAPIKey(currentAPIKeyText(), for: keyEngine)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -1160,6 +1260,10 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         settings.pressReturnAfterPaste = pressReturnSwitch.state == .on
     }
 
+    @objc private func cjkSpacingToggled() {
+        settings.spaceBetweenCJKAndLatin = cjkSpacingSwitch.state == .on
+    }
+
     @objc private func muteWhileRecordingToggled() {
         settings.muteAudioWhileRecording = muteWhileRecordingSwitch.state == .on
     }
@@ -1189,16 +1293,32 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         }
         saveAPIKeyNow()
         testButton.isEnabled = false
-        let plan = DoubaoPlan.detect(apiKey: key)
-        setTestStatus("Testing \(plan.displayName) key…", color: Self.subtitleColor)
 
-        let provider = DoubaoProvider(apiKey: key)
+        let provider: ASRProvider
+        let testing: String
+        let passed: String
+        switch keyEngine {
+        case .openAI:
+            let model = settings.openAIModel
+            provider = model == .live
+                ? OpenAIRealtimeProvider(apiKey: key)
+                : OpenAITranscribeProvider(apiKey: key)
+            testing = "Testing key with \(model.rawValue)…"
+            passed = "Key works with \(model.rawValue)."
+        case .doubaoASR, .doubaoIME:
+            let plan = DoubaoPlan.detect(apiKey: key)
+            provider = DoubaoProvider(apiKey: key)
+            testing = "Testing \(plan.displayName) key…"
+            passed = "\(plan.displayName) key works."
+        }
+        setTestStatus(testing, color: Self.subtitleColor)
+
         Task { [weak self] in
             do {
                 try await provider.verify()
                 await MainActor.run {
                     self?.testButton.isEnabled = true
-                    self?.setTestStatus("\(plan.displayName) key works.", color: .systemGreen)
+                    self?.setTestStatus(passed, color: .systemGreen)
                 }
             } catch {
                 await MainActor.run {

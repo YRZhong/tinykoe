@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 
 /// Captures microphone audio via `AVAudioEngine` and converts it to
-/// 16 kHz Int16 mono PCM chunks while reporting normalized RMS audio levels.
+/// Int16 mono PCM chunks (16 kHz unless the provider asks for another rate) while reporting normalized RMS audio levels.
 ///
 /// Threading: `start()`/`stop()` must be called on the main thread, and
 /// `onPCM`/`onLevel` are always delivered on the main thread, in capture
@@ -16,12 +16,6 @@ final class Recorder {
 
     private var engine: AVAudioEngine?
     private var converter: AVAudioConverter?
-    private let targetFormat: AVAudioFormat = AVAudioFormat(
-        commonFormat: .pcmFormatInt16,
-        sampleRate: 16_000,
-        channels: 1,
-        interleaved: true
-    )!
     private var isRunning = false
     /// Bumped on every `start()`; main-thread deliveries tagged with an older
     /// generation are dropped. Only read/written on the main thread.
@@ -29,11 +23,19 @@ final class Recorder {
     /// Only touched on the audio thread (one tap per engine).
     private var noiseFloorDB: Double = -48.0
 
-    func start() throws {
+    func start(sampleRate: Double = 16_000) throws {
         dispatchPrecondition(condition: .onQueue(.main))
         guard !isRunning else { return }
         generation += 1
         let gen = generation
+        guard let targetFormat = AVAudioFormat(
+            commonFormat: .pcmFormatInt16,
+            sampleRate: sampleRate,
+            channels: 1,
+            interleaved: true
+        ) else {
+            throw ASRError.protocolError("Unsupported sample rate \(sampleRate)")
+        }
 
         let engine = AVAudioEngine()
         let inputNode = engine.inputNode
@@ -51,7 +53,7 @@ final class Recorder {
 
         noiseFloorDB = -48.0
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: hwFormat) { [weak self] buffer, _ in
-            self?.process(buffer: buffer, converter: converter, generation: gen)
+            self?.process(buffer: buffer, converter: converter, targetFormat: targetFormat, generation: gen)
         }
 
         engine.prepare()
@@ -64,7 +66,7 @@ final class Recorder {
             throw error
         }
         isRunning = true
-        Log.audio.info("Recorder started (hw rate=\(hwFormat.sampleRate), ch=\(hwFormat.channelCount))")
+        Log.audio.info("Recorder started (hw rate=\(hwFormat.sampleRate), ch=\(hwFormat.channelCount), out rate=\(sampleRate))")
     }
 
     func stop() {
@@ -79,7 +81,12 @@ final class Recorder {
         Log.audio.info("Recorder stopped")
     }
 
-    private func process(buffer: AVAudioPCMBuffer, converter: AVAudioConverter, generation gen: Int) {
+    private func process(
+        buffer: AVAudioPCMBuffer,
+        converter: AVAudioConverter,
+        targetFormat: AVAudioFormat,
+        generation gen: Int
+    ) {
         let ratio = targetFormat.sampleRate / buffer.format.sampleRate
         let outFrames = AVAudioFrameCount((Double(buffer.frameLength) * ratio).rounded(.up)) + 64
         guard let outputBuffer = AVAudioPCMBuffer(

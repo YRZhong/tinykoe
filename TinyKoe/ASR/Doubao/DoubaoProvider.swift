@@ -85,41 +85,6 @@ final class DoubaoProvider: NSObject, ASRProvider {
         }
     }
 
-    /// Used by Settings → Test: connects, streams 200 ms of silence, and waits
-    /// for the server's final answer, so a pass means the key, endpoint and
-    /// resource all work end to end.
-    func verify(timeout: TimeInterval = 8) async throws {
-        // Listen before connecting: `connect` starts the receive loop, and the
-        // server may answer the full client request with an error frame right
-        // away. A handler installed afterwards would miss it and report a
-        // timeout 8 s later instead of the real error.
-        let gate = VerifyGate()
-        onEvent = { event in
-            switch event {
-            case .final, .closed, .error: gate.finish(event)
-            case .interim, .definite: break
-            }
-        }
-        defer {
-            onEvent = nil
-            close()
-        }
-        try await connect(context: CaptureContext())
-        sendAudio(Data(count: Self.packetBytes))
-        finishInput()
-        let outcome = await gate.wait(timeout: timeout)
-        switch outcome {
-        case .final, .closed:
-            return
-        case .error(let message):
-            throw ASRError.connection(message)
-        case nil:
-            throw ASRError.timeout
-        default:
-            return
-        }
-    }
-
     func sendAudio(_ pcm: Data) {
         queue.async { [weak self] in
             guard let self, !self.isClosed, !self.finished, let ws = self.ws else { return }
@@ -263,41 +228,6 @@ final class DoubaoProvider: NSObject, ASRProvider {
         } catch {
             Log.asr.error("Doubao ASR parse error: \(error.localizedDescription)")
             onEvent?(.error(error.localizedDescription))
-        }
-    }
-}
-
-/// Holds the first terminal event of `verify()`, whether it arrives before or
-/// after someone starts waiting for it.
-private final class VerifyGate: @unchecked Sendable {
-    private let lock = NSLock()
-    private var outcome: ASREvent??
-    private var continuation: CheckedContinuation<ASREvent?, Never>?
-
-    /// `nil` means timed out.
-    func finish(_ event: ASREvent?) {
-        lock.lock()
-        guard outcome == nil else { lock.unlock(); return }
-        outcome = .some(event)
-        let c = continuation
-        continuation = nil
-        lock.unlock()
-        c?.resume(returning: event)
-    }
-
-    func wait(timeout: TimeInterval) async -> ASREvent? {
-        await withCheckedContinuation { continuation in
-            lock.lock()
-            if let done = outcome {
-                lock.unlock()
-                continuation.resume(returning: done)
-                return
-            }
-            self.continuation = continuation
-            lock.unlock()
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [self] in
-                finish(nil)
-            }
         }
     }
 }

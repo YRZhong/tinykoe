@@ -52,7 +52,7 @@ enum ContextCapture {
             queue: .main
         ) { note in
             let settings = Settings.shared
-            guard settings.engine == .doubaoASR, settings.sendWindowContext,
+            guard settings.engine.supportsContext, settings.sendWindowContext,
                   Permissions.accessibilityGranted,
                   let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   isElectron(app)

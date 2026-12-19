@@ -3,6 +3,46 @@ import Foundation
 enum Engine: String, CaseIterable {
     case doubaoIME = "doubao-ime"
     case doubaoASR = "doubao-asr"
+    case openAI = "openai"
+
+    var title: String {
+        switch self {
+        case .doubaoIME: return "Doubao IME (Free)"
+        case .doubaoASR: return "Doubao ASR"
+        case .openAI: return "OpenAI"
+        }
+    }
+
+    /// Engines that bill the user's own API key.
+    var needsAPIKey: Bool { self != .doubaoIME }
+
+    /// Engines that accept window context and hotwords.
+    var supportsContext: Bool { self != .doubaoIME }
+
+    /// Engines that can also read a screenshot of the window.
+    var supportsScreenshot: Bool { self == .doubaoASR }
+}
+
+/// OpenAI transcription models. Both use the same API key.
+enum OpenAIModel: String, CaseIterable {
+    /// Realtime API: text streams in while the user speaks.
+    case live = "gpt-live-transcribe"
+    /// Transcriptions API: the recording is uploaded once the user stops.
+    case transcribe = "gpt-transcribe"
+
+    var title: String {
+        switch self {
+        case .live: return "Live (\(rawValue))"
+        case .transcribe: return "Accurate (\(rawValue))"
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .live: return "Text appears while you speak"
+        case .transcribe: return "Most accurate; transcribes after you stop"
+        }
+    }
 }
 
 /// Billing plan of the Doubao ASR (Volcengine) service. Both use the same
@@ -65,12 +105,14 @@ final class Settings {
     private enum Key {
         static let engine = "engine"
         static let plan = "doubaoPlan"
+        static let openAIModel = "openAIModel"
         static let shortcut = "shortcut"
         static let triggerMode = "triggerMode"
         static let hotwords = "hotwords"
         static let sendContext = "sendWindowContext"
         static let includeScreenshot = "includeScreenshot"
         static let pressReturn = "pressReturnAfterPaste"
+        static let cjkSpacing = "spaceBetweenCJKAndLatin"
         static let muteWhileRecording = "muteAudioWhileRecording"
         static let playSoundEffects = "playSoundEffects"
     }
@@ -78,11 +120,13 @@ final class Settings {
     private init() {
         defaults.register(defaults: [
             Key.engine: Engine.doubaoIME.rawValue,
+            Key.openAIModel: OpenAIModel.live.rawValue,
             Key.triggerMode: TriggerMode.hold.rawValue,
             Key.hotwords: "",
             Key.sendContext: true,
             Key.includeScreenshot: false,
             Key.pressReturn: false,
+            Key.cjkSpacing: true,
             Key.muteWhileRecording: false,
             Key.playSoundEffects: true,
         ])
@@ -95,6 +139,11 @@ final class Settings {
     var engine: Engine {
         get { Engine(rawValue: defaults.string(forKey: Key.engine) ?? "") ?? .doubaoIME }
         set { defaults.set(newValue.rawValue, forKey: Key.engine); changed() }
+    }
+
+    var openAIModel: OpenAIModel {
+        get { OpenAIModel(rawValue: defaults.string(forKey: Key.openAIModel) ?? "") ?? .live }
+        set { defaults.set(newValue.rawValue, forKey: Key.openAIModel); changed() }
     }
 
     /// Billing plan of the stored Doubao ASR key (see `DoubaoPlan.detect`).
@@ -147,6 +196,13 @@ final class Settings {
         set { defaults.set(newValue, forKey: Key.pressReturn); changed() }
     }
 
+    /// Insert a space where CJK text meets Latin letters or digits
+    /// (see `CJKSpacing`).
+    var spaceBetweenCJKAndLatin: Bool {
+        get { defaults.bool(forKey: Key.cjkSpacing) }
+        set { defaults.set(newValue, forKey: Key.cjkSpacing); changed() }
+    }
+
     var muteAudioWhileRecording: Bool {
         get { defaults.bool(forKey: Key.muteWhileRecording) }
         set { defaults.set(newValue, forKey: Key.muteWhileRecording); changed() }
@@ -190,12 +246,51 @@ final class Settings {
     func setAPIKey(_ key: String) {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != apiKey else { return }
-        if trimmed.isEmpty {
-            Keychain.delete(account: Self.apiKeyAccount)
-        } else {
-            Keychain.write(trimmed, account: Self.apiKeyAccount)
-        }
+        Self.store(trimmed, account: Self.apiKeyAccount)
         cachedAPIKey = trimmed
         changed()
+    }
+
+    private static let openAIKeyAccount = "openai"
+    private var cachedOpenAIKey: String?
+
+    var openAIKey: String {
+        if let cachedOpenAIKey { return cachedOpenAIKey }
+        let value = Keychain.read(account: Self.openAIKeyAccount) ?? ""
+        cachedOpenAIKey = value
+        return value
+    }
+
+    func setOpenAIKey(_ key: String) {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != openAIKey else { return }
+        Self.store(trimmed, account: Self.openAIKeyAccount)
+        cachedOpenAIKey = trimmed
+        changed()
+    }
+
+    /// The key an engine bills, or "" for engines that need none.
+    func apiKey(for engine: Engine) -> String {
+        switch engine {
+        case .doubaoIME: return ""
+        case .doubaoASR: return apiKey
+        case .openAI: return openAIKey
+        }
+    }
+
+    func setAPIKey(_ key: String, for engine: Engine) {
+        switch engine {
+        case .doubaoIME: break
+        case .doubaoASR: setAPIKey(key)
+        case .openAI: setOpenAIKey(key)
+        }
+    }
+
+    private static func store(_ value: String, account: String) {
+        if value.isEmpty {
+            Keychain.delete(account: account)
+        } else {
+            Keychain.write(value, account: account)
+        }
     }
 }
