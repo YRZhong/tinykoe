@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TinyKoe Open Graph image</title>
+<!-- Rendered to ../public/img/og.png by render.mjs (1200x630 at 2x). -->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1200px; height: 630px; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", sans-serif;
+    background: #fff; color: #121110; -webkit-font-smoothing: antialiased; position: relative; overflow: hidden; }
+  .left { position: absolute; left: 72px; top: 68px; bottom: 64px; width: 560px; display: flex; flex-direction: column; }
+  .brand { display: flex; align-items: center; gap: 14px; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+  .brand img { width: 52px; height: 52px; }
+  h1 { margin-top: 62px; font-size: 64px; line-height: 1.04; font-weight: 700; letter-spacing: -0.045em; }
+  .grad { background: linear-gradient(92deg, #f2471c 10%, #ff8a3d 90%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  p.sub b { color: #121110; font-weight: 600; }
+  p.sub { margin-top: 24px; font-size: 24px; line-height: 1.4; color: #4c4945; letter-spacing: -0.01em; }
+  .url { margin-top: auto; font-size: 20px; font-weight: 600; color: #85817b; letter-spacing: -0.01em; }
+  .url b { color: #121110; font-weight: 600; }
+
+  .panel { position: absolute; right: 48px; top: 48px; bottom: 48px; width: 470px; border-radius: 28px; overflow: hidden;
+    background:
+      radial-gradient(70% 80% at 85% 100%, rgba(242, 71, 28, 0.6), transparent 60%),
+      radial-gradient(60% 70% at 0% 0%, rgba(255, 138, 61, 0.22), transparent 60%),
+      linear-gradient(160deg, #2a2522, #121110 60%);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
+  .hud { position: relative; background: #0c0c0c; border: 1px solid #3d3d3d; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55); color: #fff; }
+  .hud.wide { width: 390px; height: 128px; border-radius: 28px; }
+  .hud .txt { position: absolute; left: 24px; right: 24px; top: 18px; font-size: 18px; line-height: 1.38; letter-spacing: -0.01em; }
+  .hud .txt::after { content: ""; display: inline-block; width: 2px; height: 18px; margin-left: 3px; vertical-align: -3px; background: rgba(255, 255, 255, 0.7); }
+  .hud .x, .hud .ok { position: absolute; bottom: 10px; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }
+  .hud .x { left: 10px; background: #4a4a4a; } .hud .ok { right: 10px; background: #fff; }
+  .hud .x svg, .hud .ok svg { width: 18px; height: 18px; }
+  .dots { position: absolute; left: 50%; bottom: 32px; transform: translate(-50%, 50%); display: flex; gap: 6px; align-items: center; }
+  .dots i { width: 5px; border-radius: 3px; background: #fff; }
+  .hud.done { width: 156px; height: 52px; border-radius: 26px; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; font-size: 16px; }
+  .hud.done svg { width: 20px; height: 20px; }
+  .key { margin-top: 6px; display: flex; align-items: center; gap: 10px; color: rgba(255, 255, 255, 0.62); font-size: 15px; font-weight: 500; }
+  .key kbd { font: inherit; color: #fff; font-weight: 600; min-width: 44px; height: 34px; padding: 0 12px; border-radius: 9px;
+    background: linear-gradient(#3a3532, #26221f); box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 2px 0 #0b0a09; display: grid; place-items: center; }
+</style>
+</head>
+<body>
+  <div class="left">
+    <div class="brand"><img src="../public/img/icon.png" alt="">TinyKoe</div>
+    <h1>Hold a key and talk.<br><span class="grad">Your words, typed.</span></h1>
+    <p class="sub"><b>Fast, tiny and easy.</b> Free voice input for your Mac, in about 5&nbsp;MB.</p>
+    <div class="url"><b>tiny.koe.li</b> · macOS 14+ · Apple silicon</div>
+  </div>
+  <div class="panel">
+    <div class="key"><kbd>fn</kbd> hold to talk</div>
+    <div class="hud wide">
+      <div class="txt">Ship the TinyKoe landing page today, then send the link to the team.</div>
+      <div class="x"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></div>
+      <div class="dots"></div>
+      <div class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="#0c0c0c" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    </div>
+    <div class="hud done"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#30d158"/><path d="M7.5 12.3l3 3 6-6.3" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Pasted</div>
+  </div>
+  <script>
+    // A frozen voice-level wave, same look as the HUD on the site.
+    const heights = [6, 10, 16, 22, 14, 20, 26, 18, 12, 20, 15, 9, 6];
+    document.querySelector(".dots").innerHTML = heights.map(h => `<i style="height:${h}px"></i>`).join("");
+  </script>
+</body>
+</html>
