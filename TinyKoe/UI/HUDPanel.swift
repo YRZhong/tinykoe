@@ -196,6 +196,7 @@ final class HUDPanel: NSPanel {
 
     func showListening() {
         cancelDismiss()
+        statusIcon.removeAllSymbolEffects(animated: false)
         mode = .listeningCompact
         ignoresMouseEvents = false
         statusRow.isHidden = true
@@ -275,9 +276,12 @@ final class HUDPanel: NSPanel {
         waveView.setActive(false)
         confirmButton.isEnabled = false
         if textContainerView.isHidden {
-            // Nothing recognized yet: show a placeholder. `updateText` only
-            // renders in a listening mode, so switch to `.finishing` after it.
-            updateText("Finishing…", animated: true)
+            // Nothing recognized yet (always the case for engines without
+            // live text, like gpt-transcribe): shrink to a status pill
+            // instead of opening an empty text area.
+            showStatusSymbol("waveform", color: .white, text: "Transcribing…", duration: nil)
+            statusIcon.addSymbolEffect(.pulse, options: .repeating)
+            return
         }
         mode = .finishing
         textView.textColor = NSColor.white.withAlphaComponent(0.72)
@@ -315,8 +319,10 @@ final class HUDPanel: NSPanel {
 
     // MARK: - Helpers
 
-    private func showStatusSymbol(_ symbol: String, color: NSColor, text: String, duration: TimeInterval) {
+    /// `duration: nil` keeps the pill up until the next state replaces it.
+    private func showStatusSymbol(_ symbol: String, color: NSColor, text: String, duration: TimeInterval?) {
         cancelDismiss()
+        statusIcon.removeAllSymbolEffects(animated: false)
         mode = .status
         ignoresMouseEvents = true
         waveView.setActive(false)
@@ -338,6 +344,7 @@ final class HUDPanel: NSPanel {
         layoutPanel(width: targetW, height: 32, animated: isVisible)
         orderFrontRegardless()
 
+        guard let duration else { return }
         dismissTimer = Timer.scheduledTimer(withTimeInterval: duration, repeats: false) { [weak self] _ in
             self?.orderOut(nil)
         }

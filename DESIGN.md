@@ -164,7 +164,7 @@ Misfire ──── recording phase only: silently discard
   - `Usage & Activity…`, `Settings…`, `Check for Updates…`, `About TinyKoe`, `Quit TinyKoe`
 - **HUD**: a non-activating `NSPanel` centered at the bottom of the screen.
   - While recording: a level waveform in the middle, live text that grows upward (fading out at the top when long, showing only the tail), plus cancel and done buttons.
-  - Status pill: Finishing… / ✓ Pasted / Copied / partial result (orange) / error (red). If nothing has been recognized yet at release, `Finishing…` is shown as a placeholder.
+  - Status pill: Finishing… / ✓ Pasted / Copied / partial result (orange) / error (red). If nothing has been recognized yet at release (always the case with `gpt-transcribe`, which has no live text), the HUD shrinks to a pulsing `Transcribing…` pill instead of opening an empty text area.
 - **Settings window**: four tabs; changes apply immediately. The API key is written to the Keychain 0.6 s after typing stops or when the field loses focus, not on every keystroke. Doubao ASR and OpenAI share the key field, but each engine has its own key; an edit is always saved to the engine whose key the field was showing, even if the engine is switched from the menu bar meanwhile.
   - No input is focused when the window opens or a tab is switched; clicking empty space ends editing.
   - The app has a hidden main menu (Edit / Window) so ⌘C ⌘V ⌘A ⌘Z and ⌘W work in text fields.
