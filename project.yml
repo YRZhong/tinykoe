@@ -9,6 +9,8 @@ packages:
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     exactVersion: 2.11.0
+  TinyKoeKit:
+    path: .
 
 settings:
   base:
@@ -31,6 +33,7 @@ targets:
           - "Info.plist"
     dependencies:
       - package: Sparkle
+      - package: TinyKoeKit
     settings:
       base:
         PRODUCT_NAME: tinykoe
@@ -43,5 +46,3 @@ targets:
         SWIFT_OPTIMIZATION_LEVEL: "-Osize"
         GENERATE_INFOPLIST_FILE: NO
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
-    frameworks:
-      - sdk: libz.tbd

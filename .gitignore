@@ -2,3 +2,5 @@
 build/
 TinyKoe.xcodeproj/
 xcuserdata/
+.build/
+.swiftpm/

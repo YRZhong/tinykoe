@@ -1,5 +1,6 @@
 import AppKit
 import ServiceManagement
+import TinyKoeKit
 
 /// Native macOS Settings window crafted with pure white canvas, whisper-thin
 /// hairline cards, centered icon-over-label tab bar, and generous whitespace.

@@ -1,6 +1,7 @@
 import AVFoundation
 import AudioToolbox
 import Foundation
+import TinyKoeKit
 
 /// Captures microphone audio via `AVAudioEngine` and converts it to
 /// Int16 mono PCM chunks (16 kHz unless the provider asks for another rate) while reporting normalized RMS audio levels.

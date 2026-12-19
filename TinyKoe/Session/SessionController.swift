@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import TinyKoeKit
 
 /// Drives one dictation at a time: recorder → ASR provider → paste.
 ///

@@ -1,4 +1,5 @@
 import Foundation
+import TinyKoeKit
 
 enum Engine: String, CaseIterable {
     case doubaoIME = "doubao-ime"
@@ -29,13 +30,9 @@ enum Engine: String, CaseIterable {
     var supportsScreenshot: Bool { self == .doubaoASR }
 }
 
-/// OpenAI transcription models. Both use the same API key.
-enum OpenAIModel: String, CaseIterable {
-    /// Realtime API: text streams in while the user speaks.
-    case live = "gpt-live-transcribe"
-    /// Transcriptions API: the recording is uploaded once the user stops.
-    case transcribe = "gpt-transcribe"
+// Display text for the TinyKoeKit models. Kept in the app: it is UI copy.
 
+extension OpenAIModel {
     var title: String {
         switch self {
         case .live: return "Live (\(rawValue))"
@@ -51,13 +48,7 @@ enum OpenAIModel: String, CaseIterable {
     }
 }
 
-/// Gemini transcription models. Both use the same API key.
-enum GeminiModel: String, CaseIterable {
-    /// Live API: text streams in while the user speaks.
-    case live = "gemini-transcribe-live-1"
-    /// Interactions API: the recording is uploaded once the user stops.
-    case transcribe = "gemini-transcribe-1"
-
+extension GeminiModel {
     var title: String {
         switch self {
         case .live: return "Live (\(rawValue))"
@@ -73,36 +64,7 @@ enum GeminiModel: String, CaseIterable {
     }
 }
 
-/// Billing plan of the Doubao ASR (Volcengine) service. Both use the same
-/// protocol and resource id and differ only in endpoint. The plan is never
-/// chosen by the user: it is inferred from the API key itself.
-enum DoubaoPlan: String, CaseIterable {
-    case agentPlan = "agent-plan"
-    case payAsYouGo = "pay-as-you-go"
-
-    /// Agent Plan keys start with `ark-`; anything else is a pay-as-you-go
-    /// console key.
-    static func detect(apiKey: String) -> DoubaoPlan {
-        apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased().hasPrefix("ark-") ? .agentPlan : .payAsYouGo
-    }
-
-    var displayName: String {
-        switch self {
-        case .agentPlan: return "Agent Plan"
-        case .payAsYouGo: return "Pay-as-you-go"
-        }
-    }
-
-    var endpoint: URL {
-        switch self {
-        case .agentPlan:
-            return URL(string: "wss://openspeech.bytedance.com/api/v3/plan/sauc/bigmodel_async")!
-        case .payAsYouGo:
-            return URL(string: "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async")!
-        }
-    }
-
+extension DoubaoPlan {
     /// Per-plan Keychain accounts used by earlier builds; read once to migrate.
     var legacyKeychainAccount: String { "doubao-asr.\(rawValue)" }
 }

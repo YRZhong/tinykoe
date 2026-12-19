@@ -4,8 +4,8 @@ import Foundation
 /// user speaks and text streams back. The whole dictation is one activity
 /// (manual activity detection): releasing the key ends it, and the server
 /// answers with the final transcript.
-final class GeminiLiveProvider: NSObject, ASRProvider {
-    var onEvent: ((ASREvent) -> Void)?
+public final class GeminiLiveProvider: NSObject, ASRProvider {
+    public var onEvent: ((ASREvent) -> Void)?
 
     static let endpoint = URL(string: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent")!
     /// 100 ms of 16 kHz Int16 mono PCM, the chunk size the docs recommend.
@@ -30,13 +30,13 @@ final class GeminiLiveProvider: NSObject, ASRProvider {
     private var interimText = ""
     private var didSendFinal = false
 
-    init(apiKey: String) {
+    public init(apiKey: String) {
         self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    func finishTimeout(audioSeconds: TimeInterval) -> TimeInterval { 8 }
+    public func finishTimeout(audioSeconds: TimeInterval) -> TimeInterval { 8 }
 
-    func connect(context: CaptureContext) async throws {
+    public func connect(context: CaptureContext) async throws {
         guard !apiKey.isEmpty else {
             throw ASRError.missingAPIKey
         }
@@ -82,7 +82,7 @@ final class GeminiLiveProvider: NSObject, ASRProvider {
         }
     }
 
-    func sendAudio(_ pcm: Data) {
+    public func sendAudio(_ pcm: Data) {
         queue.async { [weak self] in
             guard let self, !self.isClosed, !self.finished, let ws = self.ws else { return }
             self.pcmBuffer.append(pcm)
@@ -94,7 +94,7 @@ final class GeminiLiveProvider: NSObject, ASRProvider {
         }
     }
 
-    func finishInput() {
+    public func finishInput() {
         queue.async { [weak self] in
             guard let self, !self.isClosed, !self.finished, let ws = self.ws else { return }
             self.finished = true
@@ -107,7 +107,7 @@ final class GeminiLiveProvider: NSObject, ASRProvider {
         }
     }
 
-    func close() {
+    public func close() {
         queue.async { [weak self] in
             guard let self, !self.isClosed else { return }
             self.isClosed = true

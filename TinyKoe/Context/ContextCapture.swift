@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Foundation
+import TinyKoeKit
 
 enum ContextCapture {
     private static let maxTokenBudget = 800

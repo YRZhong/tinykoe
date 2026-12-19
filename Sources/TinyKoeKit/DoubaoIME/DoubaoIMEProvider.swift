@@ -1,7 +1,9 @@
 import Foundation
 
-final class DoubaoIMEProvider: NSObject, ASRProvider {
-    var onEvent: ((ASREvent) -> Void)?
+/// The free Doubao IME voice service: Opus audio over a WebSocket, as the
+/// Doubao input method app sends it.
+public final class DoubaoIMEProvider: NSObject, ASRProvider {
+    public var onEvent: ((ASREvent) -> Void)?
 
     private static let wsBaseURL = "wss://frontier-audio-ime-ws.doubao.com/ocean/api/v1/ws"
 
@@ -21,7 +23,13 @@ final class DoubaoIMEProvider: NSObject, ASRProvider {
     private var confirmedText = ""
     private var lastSegmentText = ""
 
-    func connect(context: CaptureContext) async throws {
+    /// No key needed: a device is registered on first use and its id kept in
+    /// `UserDefaults.standard`.
+    public override init() {
+        super.init()
+    }
+
+    public func connect(context: CaptureContext) async throws {
         let did = try await DeviceRegistry.ensureDeviceID()
         let encoder = try OpusEncoder()
 
@@ -88,7 +96,7 @@ final class DoubaoIMEProvider: NSObject, ASRProvider {
         startReceiveLoop(task)
     }
 
-    func sendAudio(_ pcm: Data) {
+    public func sendAudio(_ pcm: Data) {
         queue.async { [weak self] in
             guard let self, !self.isClosed, !self.sessionFinished, !self.inputFinished,
                   let ws = self.ws else { return }
@@ -102,7 +110,7 @@ final class DoubaoIMEProvider: NSObject, ASRProvider {
         }
     }
 
-    func finishInput() {
+    public func finishInput() {
         queue.async { [weak self] in
             guard let self, !self.isClosed, !self.sessionFinished, !self.inputFinished,
                   let ws = self.ws else { return }
@@ -151,7 +159,7 @@ final class DoubaoIMEProvider: NSObject, ASRProvider {
         }
     }
 
-    func close() {
+    public func close() {
         queue.async { [weak self] in
             guard let self, !self.isClosed else { return }
             self.isClosed = true

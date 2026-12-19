@@ -14,8 +14,8 @@ import Foundation
 ///   hashtag like `#话题#很好` is untouched.
 /// - Hangul is not CJK here: Korean already separates words with spaces.
 /// - Full-width letters and digits (`ＡＢＣ１２３`) are left alone.
-enum CJKSpacing {
-    static func apply(_ text: String) -> String {
+public enum CJKSpacing {
+    public static func apply(_ text: String) -> String {
         let s = Array(text.unicodeScalars)
         guard s.count > 1, s.contains(where: isCJK) else { return text }
 

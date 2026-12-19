@@ -1,6 +1,8 @@
 import Foundation
 
-enum ASREvent {
+/// What a provider reports while it transcribes. Delivered on the
+/// provider's own queue: hop to the main thread before touching UI.
+public enum ASREvent: Sendable {
     case interim(String)
     case definite(String)
     case final(String)
@@ -8,13 +10,13 @@ enum ASREvent {
     case error(String)
 }
 
-enum ASRError: LocalizedError {
+public enum ASRError: LocalizedError, Sendable {
     case connection(String)
     case protocolError(String)
     case missingAPIKey
     case timeout
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .connection(let msg): return msg
         case .protocolError(let msg): return msg
@@ -24,20 +26,32 @@ enum ASRError: LocalizedError {
     }
 }
 
-struct CaptureContext {
-    /// Ordered newest-to-oldest text snippets for `context_data`.
-    var texts: [String] = []
-    /// Base64 data URL (`data:image/jpeg;base64,...`) when screenshot context is enabled.
-    var imageDataURL: String?
-    /// Hotwords configured by the user.
-    var hotwords: [String] = []
+/// What the user is writing into, sent along to improve recognition. Each
+/// provider uses what its API accepts: Doubao ASR all of it, OpenAI the text
+/// and hotwords, Gemini the hotwords, Doubao IME none.
+public struct CaptureContext: Sendable {
+    /// Text around the cursor, newest to oldest.
+    public var texts: [String]
+    /// Base64 data URL (`data:image/jpeg;base64,...`) of the window, if any.
+    public var imageDataURL: String?
+    /// Terms the recognizer should prefer.
+    public var hotwords: [String]
 
-    var isEmpty: Bool {
+    public init(texts: [String] = [], imageDataURL: String? = nil, hotwords: [String] = []) {
+        self.texts = texts
+        self.imageDataURL = imageDataURL
+        self.hotwords = hotwords
+    }
+
+    public var isEmpty: Bool {
         texts.isEmpty && imageDataURL == nil && hotwords.isEmpty
     }
 }
 
-protocol ASRProvider: AnyObject {
+/// A streaming speech recognizer. One instance serves one dictation:
+/// `connect`, then `sendAudio` while the user speaks, `finishInput` when they
+/// stop, wait for `.final`, then `close`.
+public protocol ASRProvider: AnyObject {
     var onEvent: ((ASREvent) -> Void)? { get set }
     /// Rate of the Int16 mono PCM this provider expects from the recorder.
     var sampleRate: Double { get }
@@ -50,14 +64,14 @@ protocol ASRProvider: AnyObject {
 }
 
 extension ASRProvider {
-    var sampleRate: Double { 16_000 }
+    public var sampleRate: Double { 16_000 }
 
-    func finishTimeout(audioSeconds: TimeInterval) -> TimeInterval { 6 }
+    public func finishTimeout(audioSeconds: TimeInterval) -> TimeInterval { 6 }
 
     /// Used by Settings → Test: connects, sends 200 ms of silence, and waits
     /// for the server's final answer, so a pass means the key, endpoint and
     /// model all work end to end.
-    func verify(timeout: TimeInterval = 10) async throws {
+    public func verify(timeout: TimeInterval = 10) async throws {
         // Listen before connecting: a provider may report an error as soon as
         // it connects, and a handler installed afterwards would miss it and
         // report a timeout instead of the real error.

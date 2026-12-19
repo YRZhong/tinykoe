@@ -3,8 +3,8 @@ import Foundation
 /// `gemini-transcribe-1` over the Interactions API. Audio is kept in memory
 /// while the user speaks and sent inline as one WAV file on release, so there
 /// is no live text.
-final class GeminiTranscribeProvider: ASRProvider {
-    var onEvent: ((ASREvent) -> Void)?
+public final class GeminiTranscribeProvider: ASRProvider {
+    public var onEvent: ((ASREvent) -> Void)?
 
     static let endpoint = GeminiShared.apiBase.appendingPathComponent("interactions")
     /// About 13 minutes of 16 kHz WAV. The API took 26 MB inline in testing;
@@ -21,17 +21,17 @@ final class GeminiTranscribeProvider: ASRProvider {
     private var finished = false
     private var upload: URLSessionDataTask?
 
-    init(apiKey: String) {
+    public init(apiKey: String) {
         self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Upload plus server time grows with the recording: about 0.1 s per
     /// second of audio in testing.
-    func finishTimeout(audioSeconds: TimeInterval) -> TimeInterval {
+    public func finishTimeout(audioSeconds: TimeInterval) -> TimeInterval {
         min(180, 10 + audioSeconds * 0.3)
     }
 
-    func connect(context: CaptureContext) async throws {
+    public func connect(context: CaptureContext) async throws {
         guard !apiKey.isEmpty else {
             throw ASRError.missingAPIKey
         }
@@ -44,14 +44,14 @@ final class GeminiTranscribeProvider: ASRProvider {
         warmUp()
     }
 
-    func sendAudio(_ pcm: Data) {
+    public func sendAudio(_ pcm: Data) {
         queue.async { [weak self] in
             guard let self, !self.isClosed, !self.finished else { return }
             self.pcm.append(pcm)
         }
     }
 
-    func finishInput() {
+    public func finishInput() {
         queue.async { [weak self] in
             guard let self, !self.isClosed, !self.finished else { return }
             self.finished = true
@@ -59,7 +59,7 @@ final class GeminiTranscribeProvider: ASRProvider {
         }
     }
 
-    func close() {
+    public func close() {
         queue.async { [weak self] in
             guard let self, !self.isClosed else { return }
             self.isClosed = true

@@ -1,7 +1,7 @@
 import Foundation
 
-final class DoubaoProvider: NSObject, ASRProvider {
-    var onEvent: ((ASREvent) -> Void)?
+public final class DoubaoProvider: NSObject, ASRProvider {
+    public var onEvent: ((ASREvent) -> Void)?
 
     static let resourceID = "volc.seedasr.sauc.duration"
     /// 200 ms of 16 kHz Int16 mono PCM.
@@ -18,12 +18,12 @@ final class DoubaoProvider: NSObject, ASRProvider {
     private var finished = false
 
     /// The billing plan (and so the endpoint) is inferred from the key.
-    init(apiKey: String) {
+    public init(apiKey: String) {
         self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         self.plan = DoubaoPlan.detect(apiKey: apiKey)
     }
 
-    func connect(context: CaptureContext) async throws {
+    public func connect(context: CaptureContext) async throws {
         guard !apiKey.isEmpty else {
             throw ASRError.missingAPIKey
         }
@@ -85,7 +85,7 @@ final class DoubaoProvider: NSObject, ASRProvider {
         }
     }
 
-    func sendAudio(_ pcm: Data) {
+    public func sendAudio(_ pcm: Data) {
         queue.async { [weak self] in
             guard let self, !self.isClosed, !self.finished, let ws = self.ws else { return }
             self.pcmBuffer.append(pcm)
@@ -97,7 +97,7 @@ final class DoubaoProvider: NSObject, ASRProvider {
         }
     }
 
-    func finishInput() {
+    public func finishInput() {
         queue.async { [weak self] in
             guard let self, !self.isClosed, !self.finished, let ws = self.ws else { return }
             self.finished = true
@@ -110,7 +110,7 @@ final class DoubaoProvider: NSObject, ASRProvider {
         }
     }
 
-    func close() {
+    public func close() {
         queue.async { [weak self] in
             guard let self, !self.isClosed else { return }
             self.isClosed = true

@@ -3,11 +3,11 @@ import Foundation
 /// `gpt-live-transcribe` over the Realtime API: a transcription session on a
 /// WebSocket. Audio streams in while the user speaks and text streams back;
 /// releasing the key commits the buffer and waits for the final transcript.
-final class OpenAIRealtimeProvider: NSObject, ASRProvider {
-    var onEvent: ((ASREvent) -> Void)?
+public final class OpenAIRealtimeProvider: NSObject, ASRProvider {
+    public var onEvent: ((ASREvent) -> Void)?
 
     /// The Realtime API takes 24 kHz PCM only.
-    let sampleRate: Double = 24_000
+    public let sampleRate: Double = 24_000
 
     static let endpoint = URL(string: "wss://api.openai.com/v1/realtime?intent=transcription")!
     /// 100 ms of 24 kHz Int16 mono PCM.
@@ -28,13 +28,13 @@ final class OpenAIRealtimeProvider: NSObject, ASRProvider {
     private var committedItemID: String?
     private var didSendFinal = false
 
-    init(apiKey: String) {
+    public init(apiKey: String) {
         self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    func finishTimeout(audioSeconds: TimeInterval) -> TimeInterval { 8 }
+    public func finishTimeout(audioSeconds: TimeInterval) -> TimeInterval { 8 }
 
-    func connect(context: CaptureContext) async throws {
+    public func connect(context: CaptureContext) async throws {
         guard !apiKey.isEmpty else {
             throw ASRError.missingAPIKey
         }
@@ -72,7 +72,7 @@ final class OpenAIRealtimeProvider: NSObject, ASRProvider {
         startReceiveLoop(task)
     }
 
-    func sendAudio(_ pcm: Data) {
+    public func sendAudio(_ pcm: Data) {
         queue.async { [weak self] in
             guard let self, !self.isClosed, !self.finished, let ws = self.ws else { return }
             self.pcmBuffer.append(pcm)
@@ -84,7 +84,7 @@ final class OpenAIRealtimeProvider: NSObject, ASRProvider {
         }
     }
 
-    func finishInput() {
+    public func finishInput() {
         queue.async { [weak self] in
             guard let self, !self.isClosed, !self.finished, let ws = self.ws else { return }
             self.finished = true
@@ -97,7 +97,7 @@ final class OpenAIRealtimeProvider: NSObject, ASRProvider {
         }
     }
 
-    func close() {
+    public func close() {
         queue.async { [weak self] in
             guard let self, !self.isClosed else { return }
             self.isClosed = true
