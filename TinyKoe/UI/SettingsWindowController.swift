@@ -41,6 +41,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     // General controls
     private let shortcutField = ShortcutField(shortcut: Settings.shared.shortcut)
     private let triggerPopUp = NSPopUpButton()
+    private let microphonePopUp = NSPopUpButton()
     private let pressReturnSwitch = NSSwitch()
     private let cjkSpacingSwitch = NSSwitch()
     private let muteWhileRecordingSwitch = NSSwitch()
@@ -70,9 +71,14 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     private var modelRow: NSView!
     private let screenshotHairline = HairlineView()
     private var screenshotRow: NSView!
+    private var contextRow: NSView!
+    private let hotwordsHairline = HairlineView()
+    private let contextSectionHeader = NSTextField(labelWithString: "")
     /// The engine whose key the key field holds. Edits are saved to this
     /// engine's key even if the engine changes elsewhere (e.g. the menu).
     private var keyEngine: Engine = .doubaoASR
+    /// The microphone choice the General tab shows.
+    private var displayedMicrophoneUID: String?
     /// The engine the Provider tab is laid out for.
     private var displayedEngine: Engine?
     /// The key field has edits not yet written to the Keychain.
@@ -140,8 +146,18 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         NotificationCenter.default.addObserver(
             forName: Settings.didChange, object: nil, queue: .main
         ) { [weak self] _ in
-            guard let self, self.displayedEngine != self.settings.engine else { return }
+            guard let self else { return }
+            // The microphone can also be picked from the menu bar.
+            if self.displayedMicrophoneUID != self.settings.microphone?.uid {
+                self.reloadMicrophones()
+            }
+            guard self.displayedEngine != self.settings.engine else { return }
             self.updateEngineVisibility()
+        }
+        NotificationCenter.default.addObserver(
+            forName: AudioDevices.didChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.reloadMicrophones()
         }
         // Coming back from System Settings: show the new permission state.
         NotificationCenter.default.addObserver(
@@ -306,11 +322,18 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         triggerPopUp.action = #selector(triggerChanged)
         triggerPopUp.widthAnchor.constraint(greaterThanOrEqualToConstant: 215).isActive = true
 
+        microphonePopUp.target = self
+        microphonePopUp.action = #selector(microphoneChanged)
+        microphonePopUp.widthAnchor.constraint(equalToConstant: 215).isActive = true
+        (microphonePopUp.cell as? NSPopUpButtonCell)?.lineBreakMode = .byTruncatingTail
+
         let shortcutCard = CardView()
         embed(makeCardList([
             makeSettingRow(title: "Shortcut", subtitle: "Single modifier key or key combination", control: shortcutField),
             HairlineView(),
             makeSettingRow(title: "Trigger Mode", subtitle: "How the shortcut starts and stops dictation", control: triggerPopUp),
+            HairlineView(),
+            makeSettingRow(title: "Microphone", subtitle: "Falls back to the system default when unplugged", control: microphonePopUp),
         ]), in: shortcutCard)
 
         pressReturnSwitch.controlSize = .small
@@ -359,7 +382,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         ]), in: permCard)
 
         let page = NSStackView(views: [
-            makeSectionHeader("Shortcut"),
+            makeSectionHeader("Input"),
             shortcutCard,
             spacer(10),
             makeSectionHeader("Behavior"),
@@ -394,7 +417,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         engineSwitch.segmentCount = Engine.allCases.count
         engineSwitch.segmentStyle = .rounded
         engineSwitch.trackingMode = .selectOne
-        let segmentWidths: [Engine: CGFloat] = [.doubaoIME: 140, .doubaoASR: 104, .openAI: 84]
+        let segmentWidths: [Engine: CGFloat] = [.doubaoIME: 136, .doubaoASR: 100, .openAI: 76, .gemini: 76]
         for (index, engine) in Engine.allCases.enumerated() {
             engineSwitch.setLabel(engine.title, forSegment: index)
             engineSwitch.setWidth(segmentWidths[engine] ?? 100, forSegment: index)
@@ -405,7 +428,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         let engineCard = CardView()
         embed(makeSettingRow(
             title: "Speech Engine",
-            subtitle: "The free built-in IME, or your own Doubao or OpenAI key",
+            subtitle: "The free built-in IME, or your own API key",
             control: engineSwitch
         ), in: engineCard)
 
@@ -502,9 +525,6 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         testStatusSpacer.heightAnchor.constraint(equalTo: testStatusLabel.heightAnchor).isActive = true
         testStatusSpacer.widthAnchor.constraint(equalToConstant: 1).isActive = true
 
-        for model in OpenAIModel.allCases {
-            modelPopUp.addItem(withTitle: model.title)
-        }
         modelPopUp.target = self
         modelPopUp.action = #selector(modelChanged)
         modelRow = makeSettingRow(title: "Model", subtitle: "", control: modelPopUp, subtitleLabel: modelSubtitleLabel)
@@ -575,12 +595,14 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
 
         screenshotRow = makeSettingRow(title: "Include screenshot", subtitle: "Attaches compressed active window JPEG", control: screenshotSwitch)
 
+        contextRow = makeSettingRow(title: "Send window context", subtitle: "Reads surrounding text via Accessibility", control: sendContextSwitch)
+
         let ctxCard = CardView()
         embed(makeCardList([
-            makeSettingRow(title: "Send window context", subtitle: "Reads surrounding text via Accessibility", control: sendContextSwitch),
+            contextRow,
             screenshotHairline,
             screenshotRow,
-            HairlineView(),
+            hotwordsHairline,
             hotwordSection,
         ]), in: ctxCard)
 
@@ -591,7 +613,9 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
         doubaoStack.addArrangedSubview(keySectionHeader)
         doubaoStack.addArrangedSubview(asrCard)
         doubaoStack.addArrangedSubview(spacer(8))
-        doubaoStack.addArrangedSubview(makeSectionHeader("Context & Hotwords"))
+        contextSectionHeader.font = .systemFont(ofSize: 13, weight: .semibold)
+        contextSectionHeader.textColor = Self.sectionHeaderColor
+        doubaoStack.addArrangedSubview(contextSectionHeader)
         doubaoStack.addArrangedSubview(ctxCard)
         asrCard.widthAnchor.constraint(equalTo: doubaoStack.widthAnchor).isActive = true
         ctxCard.widthAnchor.constraint(equalTo: doubaoStack.widthAnchor).isActive = true
@@ -988,10 +1012,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
     private func syncFromSettings() {
         saveAPIKeyNow()
         loadKeyField(for: settings.engine.needsAPIKey ? settings.engine : keyEngine)
-        if let idx = OpenAIModel.allCases.firstIndex(of: settings.openAIModel) {
-            modelPopUp.selectItem(at: idx)
-        }
-        modelSubtitleLabel.stringValue = settings.openAIModel.summary
+        reloadMicrophones()
         hotwordsTextView.string = settings.hotwordsText
         updateHotwordUsage()
         sendContextSwitch.state = settings.sendWindowContext ? .on : .off
@@ -1019,19 +1040,62 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
             loadKeyField(for: engine)
         }
 
-        let isOpenAI = engine == .openAI
         keySectionHeader.stringValue = engine.title
-        keySubtitleLabel.stringValue = isOpenAI
-            ? "Create one at platform.openai.com/api-keys"
-            : "Supports both Pay-as-you-go and Agent Plan keys"
-        let placeholder = isOpenAI ? "Paste OpenAI API key" : "Paste X-Api-Key"
+        let placeholder: String
+        switch engine {
+        case .openAI:
+            keySubtitleLabel.stringValue = "Create one at platform.openai.com/api-keys"
+            placeholder = "Paste OpenAI API key"
+        case .gemini:
+            keySubtitleLabel.stringValue = "Create one at aistudio.google.com/apikey"
+            placeholder = "Paste Gemini API key"
+        case .doubaoASR, .doubaoIME:
+            keySubtitleLabel.stringValue = "Supports both Pay-as-you-go and Agent Plan keys"
+            placeholder = "Paste X-Api-Key"
+        }
         secureKeyField.placeholderString = placeholder
         plainKeyField.placeholderString = placeholder
-        modelRow.isHidden = !isOpenAI
-        modelHairline.isHidden = !isOpenAI
+
+        let models = modelChoices(for: engine)
+        modelPopUp.removeAllItems()
+        modelPopUp.addItems(withTitles: models.titles)
+        modelPopUp.selectItem(at: models.selected)
+        modelSubtitleLabel.stringValue = models.summary
+        modelRow.isHidden = models.titles.isEmpty
+        modelHairline.isHidden = models.titles.isEmpty
+
+        // Gemini takes hotwords but no window text.
+        contextSectionHeader.stringValue = engine.supportsContext ? "Context & Hotwords" : "Vocabulary"
+        contextRow.isHidden = !engine.supportsContext
+        hotwordsHairline.isHidden = !engine.supportsContext
         screenshotRow.isHidden = !engine.supportsScreenshot
         screenshotHairline.isHidden = !engine.supportsScreenshot
         setTestStatus("")
+    }
+
+    /// The model picker for engines that offer more than one model.
+    private func modelChoices(for engine: Engine) -> (titles: [String], selected: Int, summary: String) {
+        switch engine {
+        case .openAI:
+            let current = settings.openAIModel
+            return (OpenAIModel.allCases.map(\.title), OpenAIModel.allCases.firstIndex(of: current) ?? 0, current.summary)
+        case .gemini:
+            let current = settings.geminiModel
+            return (GeminiModel.allCases.map(\.title), GeminiModel.allCases.firstIndex(of: current) ?? 0, current.summary)
+        case .doubaoIME, .doubaoASR:
+            return ([], 0, "")
+        }
+    }
+
+    /// Rebuilds the microphone list: devices come and go.
+    private func reloadMicrophones() {
+        displayedMicrophoneUID = settings.microphone?.uid
+        let menu = MicrophoneMenu.items(action: nil, target: nil)
+        microphonePopUp.removeAllItems()
+        for item in menu.items {
+            microphonePopUp.menu?.addItem(item)
+        }
+        microphonePopUp.selectItem(at: menu.selected)
     }
 
     /// Shows `engine`'s key in the key field, first saving any edit to the
@@ -1112,10 +1176,23 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
 
     @objc private func modelChanged() {
         let index = modelPopUp.indexOfSelectedItem
-        guard OpenAIModel.allCases.indices.contains(index) else { return }
-        settings.openAIModel = OpenAIModel.allCases[index]
-        modelSubtitleLabel.stringValue = settings.openAIModel.summary
+        switch settings.engine {
+        case .openAI:
+            guard OpenAIModel.allCases.indices.contains(index) else { return }
+            settings.openAIModel = OpenAIModel.allCases[index]
+        case .gemini:
+            guard GeminiModel.allCases.indices.contains(index) else { return }
+            settings.geminiModel = GeminiModel.allCases[index]
+        case .doubaoIME, .doubaoASR:
+            return
+        }
+        modelSubtitleLabel.stringValue = modelChoices(for: settings.engine).summary
         setTestStatus("")
+    }
+
+    @objc private func microphoneChanged() {
+        guard let item = microphonePopUp.selectedItem else { return }
+        MicrophoneMenu.choose(item)
     }
 
     @objc private func toggleAPIKeyVisibility() {
@@ -1303,6 +1380,13 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
             provider = model == .live
                 ? OpenAIRealtimeProvider(apiKey: key)
                 : OpenAITranscribeProvider(apiKey: key)
+            testing = "Testing key with \(model.rawValue)…"
+            passed = "Key works with \(model.rawValue)."
+        case .gemini:
+            let model = settings.geminiModel
+            provider = model == .live
+                ? GeminiLiveProvider(apiKey: key)
+                : GeminiTranscribeProvider(apiKey: key)
             testing = "Testing key with \(model.rawValue)…"
             passed = "Key works with \(model.rawValue)."
         case .doubaoASR, .doubaoIME:

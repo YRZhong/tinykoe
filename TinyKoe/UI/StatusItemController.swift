@@ -11,6 +11,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let imeEngineItem = NSMenuItem()
     private let asrEngineItem = NSMenuItem()
     private let openAIEngineItem = NSMenuItem()
+    private let geminiEngineItem = NSMenuItem()
+    private let microphoneMenu = NSMenu()
 
     private var currentState: SessionController.State = .idle
 
@@ -68,11 +70,22 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         openAIEngineItem.target = self
         openAIEngineItem.action = #selector(selectOpenAI)
 
+        geminiEngineItem.title = "Gemini"
+        geminiEngineItem.target = self
+        geminiEngineItem.action = #selector(selectGemini)
+
         engineMenu.addItem(imeEngineItem)
         engineMenu.addItem(asrEngineItem)
         engineMenu.addItem(openAIEngineItem)
+        engineMenu.addItem(geminiEngineItem)
         engineRoot.submenu = engineMenu
         menu.addItem(engineRoot)
+
+        // Filled in each time it opens: devices come and go.
+        let microphoneRoot = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
+        microphoneMenu.delegate = self
+        microphoneRoot.submenu = microphoneMenu
+        menu.addItem(microphoneRoot)
 
         menu.addItem(.separator())
 
@@ -130,6 +143,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         refreshMenuItems()
     }
 
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === microphoneMenu else { return }
+        let list = MicrophoneMenu.items(action: #selector(selectMicrophone(_:)), target: self)
+        menu.removeAllItems()
+        for (index, item) in list.items.enumerated() {
+            item.state = index == list.selected ? .on : .off
+            menu.addItem(item)
+        }
+    }
+
     private func refreshMenuItems() {
         switch currentState {
         case .idle:
@@ -153,6 +176,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         imeEngineItem.state = settings.engine == .doubaoIME ? .on : .off
         asrEngineItem.state = settings.engine == .doubaoASR ? .on : .off
         openAIEngineItem.state = settings.engine == .openAI ? .on : .off
+        geminiEngineItem.state = settings.engine == .gemini ? .on : .off
     }
 
     @objc private func toggleDictation() {
@@ -169,6 +193,14 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     @objc private func selectOpenAI() {
         Settings.shared.engine = .openAI
+    }
+
+    @objc private func selectGemini() {
+        Settings.shared.engine = .gemini
+    }
+
+    @objc private func selectMicrophone(_ sender: NSMenuItem) {
+        MicrophoneMenu.choose(sender)
     }
 
     @objc private func showConfigWindow() {

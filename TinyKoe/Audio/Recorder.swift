@@ -1,8 +1,10 @@
 import AVFoundation
+import AudioToolbox
 import Foundation
 
 /// Captures microphone audio via `AVAudioEngine` and converts it to
 /// Int16 mono PCM chunks (16 kHz unless the provider asks for another rate) while reporting normalized RMS audio levels.
+/// Records from the system default input unless a device is given.
 ///
 /// Threading: `start()`/`stop()` must be called on the main thread, and
 /// `onPCM`/`onLevel` are always delivered on the main thread, in capture
@@ -23,7 +25,8 @@ final class Recorder {
     /// Only touched on the audio thread (one tap per engine).
     private var noiseFloorDB: Double = -48.0
 
-    func start(sampleRate: Double = 16_000) throws {
+    /// `device`: the microphone to record from, or nil for the system default.
+    func start(sampleRate: Double = 16_000, device: InputDevice? = nil) throws {
         dispatchPrecondition(condition: .onQueue(.main))
         guard !isRunning else { return }
         generation += 1
@@ -37,7 +40,16 @@ final class Recorder {
             throw ASRError.protocolError("Unsupported sample rate \(sampleRate)")
         }
 
-        let engine = AVAudioEngine()
+        // The device must be set before the node's format is read: the format
+        // comes from the current device. A device unplugged a moment ago
+        // cannot be selected, and the failed attempt leaves the engine
+        // silent, so a fresh engine records from the system default instead.
+        var engine = AVAudioEngine()
+        var device = device
+        if let picked = device, !Self.select(picked, on: engine.inputNode) {
+            engine = AVAudioEngine()
+            device = nil
+        }
         let inputNode = engine.inputNode
         let hwFormat = inputNode.outputFormat(forBus: 0)
         guard hwFormat.sampleRate > 0, hwFormat.channelCount > 0 else {
@@ -66,7 +78,25 @@ final class Recorder {
             throw error
         }
         isRunning = true
-        Log.audio.info("Recorder started (hw rate=\(hwFormat.sampleRate), ch=\(hwFormat.channelCount), out rate=\(sampleRate))")
+        Log.audio.info("Recorder started (device=\(device?.name ?? "default", privacy: .public), hw rate=\(hwFormat.sampleRate), ch=\(hwFormat.channelCount), out rate=\(sampleRate))")
+    }
+
+    private static func select(_ device: InputDevice, on inputNode: AVAudioInputNode) -> Bool {
+        guard let unit = inputNode.audioUnit else { return false }
+        var id = device.id
+        let status = AudioUnitSetProperty(
+            unit,
+            kAudioOutputUnitProperty_CurrentDevice,
+            kAudioUnitScope_Global,
+            0,
+            &id,
+            UInt32(MemoryLayout<AudioDeviceID>.size)
+        )
+        guard status == noErr else {
+            Log.audio.error("Selecting \(device.name, privacy: .public) failed (\(status)); using the default input")
+            return false
+        }
+        return true
     }
 
     func stop() {

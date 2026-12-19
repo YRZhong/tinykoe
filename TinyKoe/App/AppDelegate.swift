@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         NSApp.mainMenu = Self.makeMainMenu()
+        AudioDevices.startObserving()
 
         hudPanel = HUDPanel()
         hotkeyMonitor = HotkeyMonitor()

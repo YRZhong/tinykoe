@@ -131,7 +131,7 @@ final class SessionController {
 
         // Start recording immediately so audio buffers while connecting & capturing context.
         do {
-            try recorder.start(sampleRate: newProvider.sampleRate)
+            try recorder.start(sampleRate: newProvider.sampleRate, device: settings.activeMicrophone)
         } catch {
             Log.audio.error("Recorder failed to start: \(error.localizedDescription)")
             abortSession(showError: error.localizedDescription)
@@ -140,7 +140,7 @@ final class SessionController {
 
         let includeContext = engine.supportsContext && settings.sendWindowContext
         let includeScreenshot = includeContext && engine.supportsScreenshot && settings.includeScreenshot
-        let hotwords = engine.supportsContext ? settings.hotwords : []
+        let hotwords = engine.supportsHotwords ? settings.hotwords : []
 
         Task { @MainActor [weak self] in
             let context = await ContextCapture.capture(
@@ -359,6 +359,11 @@ final class SessionController {
             switch settings.openAIModel {
             case .live: return OpenAIRealtimeProvider(apiKey: settings.openAIKey)
             case .transcribe: return OpenAITranscribeProvider(apiKey: settings.openAIKey)
+            }
+        case .gemini:
+            switch settings.geminiModel {
+            case .live: return GeminiLiveProvider(apiKey: settings.geminiKey)
+            case .transcribe: return GeminiTranscribeProvider(apiKey: settings.geminiKey)
             }
         }
     }
