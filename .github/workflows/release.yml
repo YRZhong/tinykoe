@@ -69,6 +69,12 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match MARKETING_VERSION $VERSION in project.yml"
             exit 1
           fi
+          # The notes are embedded in the appcast (rendered in Sparkle's update
+          # window) and used as the GitHub release body.
+          if [[ ! -s "release-notes/$VERSION.md" ]]; then
+            echo "::error::Write the release notes first: release-notes/$VERSION.md"
+            exit 1
+          fi
           echo "Version: $VERSION (build $BUILD)"
 
       - name: Import Developer ID certificate
@@ -203,9 +209,13 @@ jobs:
           PUB_DATE=$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S +0000")
           DOWNLOAD_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/${ZIP_NAME}"
 
-          python3 - "$DIST/appcast.xml" "$GITHUB_REPOSITORY" "$VERSION" "$BUILD" "$PUB_DATE" "$DOWNLOAD_URL" "$ZIP_LEN" "$ED_SIG" <<'PY'
+          python3 - "$DIST/appcast.xml" "$GITHUB_REPOSITORY" "$VERSION" "$BUILD" "$PUB_DATE" "$DOWNLOAD_URL" "$ZIP_LEN" "$ED_SIG" "release-notes/${VERSION}.md" <<'PY'
           import sys
-          out_path, repo, version, build, pub_date, url, length, ed_sig = sys.argv[1:]
+          out_path, repo, version, build, pub_date, url, length, ed_sig, notes_path = sys.argv[1:]
+          with open(notes_path, encoding="utf-8") as f:
+              notes = f.read().strip()
+          # Markdown inside CDATA; a literal "]]>" would end the section early.
+          notes = notes.replace("]]>", "]]]]><![CDATA[>")
           xml = f"""<?xml version="1.0" encoding="utf-8"?>
           <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
             <channel>
@@ -219,6 +229,7 @@ jobs:
                 <sparkle:version>{build}</sparkle:version>
                 <sparkle:shortVersionString>{version}</sparkle:shortVersionString>
                 <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+                <description sparkle:format="markdown"><![CDATA[{{NOTES}}]]></description>
                 <enclosure
                   url="{url}"
                   length="{length}"
@@ -230,8 +241,10 @@ jobs:
           </rss>
           """
           lines = [line[10:] if line.startswith(" " * 10) else line for line in xml.splitlines()]
+          # Inserted after dedenting, so the Markdown keeps its own indentation.
+          xml = "\n".join(lines).lstrip().replace("{NOTES}", notes)
           with open(out_path, "w", encoding="utf-8") as f:
-              f.write("\n".join(lines).lstrip() + "\n")
+              f.write(xml + "\n")
           PY
 
           rm -f "$KEY_FILE"
@@ -252,13 +265,15 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v${VERSION}"
+          NOTES="release-notes/${VERSION}.md"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$NOTES"
           else
             gh release create "$TAG" dist/* \
               --repo "$GITHUB_REPOSITORY" \
               --title "TinyKoe ${VERSION}" \
-              --generate-notes
+              --notes-file "$NOTES"
           fi
 
       - name: Clean up signing material

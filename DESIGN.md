@@ -7,6 +7,7 @@ TinyKoe is a minimal rewrite of [Koe](https://github.com/missuo/koe): hold a sho
 - UI language: English
 - Bundle ID: `sb.moe.tinykoe`, macOS 14+, Apple Silicon
 - Build: XcodeGen + Makefile; the update feed is `appcast.xml` on GitHub Releases
+- Release: bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml`, write `release-notes/<version>.md`, then push the tag `v<version>`. CI signs, notarizes, and publishes the ZIP, DMG and appcast; it fails early if the notes file is missing. The notes are embedded in the appcast as `<description sparkle:format="markdown">`, rendered natively in Sparkle's update window by `ReleaseNotesRenderer` (headings, lists with hanging indents, inline code, links; follows light and dark mode), and used as the GitHub release body.
 
 ## 1. Recognition engines
 
@@ -192,10 +193,11 @@ TinyKoe/
 │  └─ OpenAI/     OpenAIRealtimeProvider.swift, OpenAITranscribeProvider.swift, OpenAIShared.swift
 ├─ Context/    ContextCapture.swift, WindowScreenshot.swift
 ├─ Input/      Shortcut.swift, HotkeyMonitor.swift
-├─ Output/     Paster.swift
+├─ Output/     Paster.swift, CJKSpacing.swift
 ├─ Usage/      UsageStore.swift
 ├─ UI/         StatusItemController.swift, HeatmapView.swift, HUDPanel.swift,
-│              SettingsWindowController.swift, ShortcutField.swift
+│              SettingsWindowController.swift, ShortcutField.swift,
+│              ReleaseNotesRenderer.swift
 └─ Support/    Settings.swift, Keychain.swift, Permissions.swift, Log.swift,
                Updater.swift, TokenEstimate.swift
 ```

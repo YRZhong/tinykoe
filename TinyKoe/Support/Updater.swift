@@ -1,7 +1,9 @@
 import AppKit
 import Sparkle
 
-/// Thin wrapper around Sparkle's `SPUStandardUpdaterController`.
+/// Thin wrapper around Sparkle's `SPUStandardUpdaterController`. Markdown
+/// release notes from the appcast are rendered natively by
+/// `ReleaseNotesRenderer`.
 final class Updater: NSObject {
     static let shared = Updater()
 
@@ -23,7 +25,7 @@ final class Updater: NSObject {
         controller = SPUStandardUpdaterController(
             startingUpdater: true,
             updaterDelegate: nil,
-            userDriverDelegate: nil
+            userDriverDelegate: self
         )
         Log.app.info("Sparkle updater started")
     }
@@ -32,5 +34,18 @@ final class Updater: NSObject {
         if controller == nil { start() }
         NSApp.activate(ignoringOtherApps: true)
         controller?.checkForUpdates(nil)
+    }
+}
+
+extension Updater: SPUStandardUserDriverDelegate {
+    func standardUserDriverWillShowReleaseNotesText(
+        _ releaseNotesAttributedString: NSAttributedString,
+        forUpdate update: SUAppcastItem,
+        withBundleDisplayVersion bundleDisplayVersion: String,
+        bundleVersion: String
+    ) -> NSAttributedString? {
+        // Sparkle's own Markdown rendering is basic; ours matches the system's text styles.
+        guard update.itemDescriptionFormat == "markdown", let markdown = update.itemDescription else { return nil }
+        return ReleaseNotesRenderer.render(markdown: markdown)
     }
 }
