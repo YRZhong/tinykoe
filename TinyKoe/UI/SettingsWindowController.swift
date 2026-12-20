@@ -1451,6 +1451,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate, N
 
     @objc private func requestAX() {
         Permissions.requestAccessibility()
+        Permissions.openAccessibilitySettings()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             self?.refreshPermissions()
         }
